@@ -25,7 +25,7 @@ jobs:
       contents: write # tag the release and create the GitHub release
       id-token: write # trusted publishing to crates.io
     steps:
-      - uses: actions/checkout@v6.1.0
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -47,7 +47,7 @@ jobs:
       contents: write # push the release branch
       pull-requests: write # open or update the release PR
     steps:
-      - uses: actions/checkout@v6.1.0
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
