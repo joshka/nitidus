@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2](https://github.com/joshka/nitidus/compare/v0.2.1...v0.2.2) - 2026-12-17
+
+### Other
+
+- Make Cargo wait a week before using new releases ([#108](https://github.com/joshka/nitidus/pull/108))
+- *(deps)* update serde_json and replace yanked crates ([#109](https://github.com/joshka/nitidus/pull/109))
+
 ## [0.2.1](https://github.com/joshka/nitidus/compare/v0.2.0...v0.2.1) - 2026-11-27
 
 ### Other
