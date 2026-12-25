@@ -193,8 +193,9 @@ impl App {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use chrono::{Local, TimeZone};
     use insta::assert_snapshot;
+    use jiff::civil::date;
+    use jiff::tz::TimeZone;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use tempfile::TempDir;
@@ -206,11 +207,11 @@ mod tests {
     /// The app on a demo account dated in mid-2020, with its first mailbox and message loaded.
     fn app() -> (TempDir, App) {
         let dir = TempDir::new().expect("a temporary directory");
-        let now = Local
-            .with_ymd_and_hms(2020, 6, 15, 12, 0, 0)
-            .single()
+        let now = date(2020, 6, 15)
+            .at(12, 0, 0, 0)
+            .to_zoned_datetime(TimeZone::system())
             .expect("a fixed time");
-        let config = demo::create_at(dir.path(), Store::Maildir, now).expect("the demo");
+        let config = demo::create_at(dir.path(), Store::Maildir, &now).expect("the demo");
         let mut app = App::new(
             AccountSpec {
                 config: vec![config],

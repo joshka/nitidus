@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Duration, Local};
+use jiff::{SignedDuration, ZonedDateTime};
 
 use super::ME;
 use super::messages::{Account, FILLER_BODY, FILLER_COUNT, FILLER_SENDERS, Fake, MESSAGES};
@@ -20,6 +20,9 @@ const CORRESPONDENT: (&str, &str) = ("Grace Hopper", "grace@cobol.test");
 
 /// Minutes between consecutive messages written, so none share a date.
 const MINUTES_APART: i64 = 7;
+
+/// The RFC 5322 date format of a `Date:` header.
+const DATE_FORMAT: &str = "%a, %-d %b %Y %H:%M:%S %z";
 
 /// A tiny PDF, base64, attached where a message names an attachment.
 const PDF: &str = "JVBERi0xLjQKJcOkw7zDtsOfCg==";
@@ -67,7 +70,7 @@ struct Letter<'a> {
 }
 
 /// Writes every demo message into Maildir folders under `dir`, dated relative to `now`.
-pub fn write_accounts(dir: &Path, now: DateTime<Local>) -> Result<Accounts> {
+pub fn write_accounts(dir: &Path, now: &ZonedDateTime) -> Result<Accounts> {
     let accounts = Accounts {
         personal: dir.join("mail"),
         work: dir.join("work"),
@@ -127,7 +130,7 @@ fn subject(fake: &Fake, index: usize) -> String {
 }
 
 /// Writes one message into its folder's `cur`, named with its flags.
-fn write_letter(root: &Path, letter: &Letter<'_>, now: DateTime<Local>) -> Result<()> {
+fn write_letter(root: &Path, letter: &Letter<'_>, now: &ZonedDateTime) -> Result<()> {
     let name = format!(
         "{}.{}.nitidus:2,{}",
         1_700_000_000 + letter.index,
@@ -139,21 +142,21 @@ fn write_letter(root: &Path, letter: &Letter<'_>, now: DateTime<Local>) -> Resul
 }
 
 /// The RFC 5322 source of a letter.
-fn render(letter: &Letter<'_>, now: DateTime<Local>) -> String {
+fn render(letter: &Letter<'_>, now: &ZonedDateTime) -> String {
     let mut raw = headers(letter, now);
     raw.push_str(&body(letter.fake));
     raw
 }
 
 /// The header block, without the content headers.
-fn headers(letter: &Letter<'_>, now: DateTime<Local>) -> String {
+fn headers(letter: &Letter<'_>, now: &ZonedDateTime) -> String {
     let fake = letter.fake;
     let to = recipient(fake);
     let mut lines = vec![
         format!("From: {} <{}>", fake.from.0, fake.from.1),
         format!("To: {} <{}>", to.0, to.1),
         format!("Subject: {}", letter.subject),
-        format!("Date: {}", sent_at(letter, now).to_rfc2822()),
+        format!("Date: {}", sent_at(letter, now).strftime(DATE_FORMAT)),
         format!("Message-ID: <{}@nitidus.test>", message_id(letter)),
         "MIME-Version: 1.0".to_owned(),
     ];
@@ -165,9 +168,11 @@ fn headers(letter: &Letter<'_>, now: DateTime<Local>) -> String {
 }
 
 /// When a letter was sent: its age, spaced a few minutes from its neighbours.
-fn sent_at(letter: &Letter<'_>, now: DateTime<Local>) -> DateTime<Local> {
+fn sent_at(letter: &Letter<'_>, now: &ZonedDateTime) -> ZonedDateTime {
     let index = i64::try_from(letter.index).unwrap_or_default();
-    now - Duration::hours(letter.fake.hours_ago) - Duration::minutes(index * MINUTES_APART)
+    let age = SignedDuration::from_hours(letter.fake.hours_ago)
+        + SignedDuration::from_mins(index * MINUTES_APART);
+    now - age
 }
 
 /// The local part of a letter's `Message-ID`: its own, else one from its position.
@@ -205,8 +210,9 @@ fn body(fake: &Fake) -> String {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
     use insta::assert_snapshot;
+    use jiff::civil::date;
+    use jiff::tz::TimeZone;
 
     use super::*;
 
@@ -221,12 +227,12 @@ mod tests {
             subject: fake.subject.to_owned(),
             index: 3,
         };
-        let now = Local
-            .with_ymd_and_hms(2020, 6, 15, 12, 0, 0)
-            .single()
+        let now = date(2020, 6, 15)
+            .at(12, 0, 0, 0)
+            .to_zoned_datetime(TimeZone::system())
             .expect("a fixed time");
 
-        let raw = headers(&letter, now).replace("\r\n", "\n");
+        let raw = headers(&letter, &now).replace("\r\n", "\n");
 
         insta::with_settings!({ filters => vec![(r"Date: .*", "Date: [local]")] }, { assert_snapshot!(raw, @"
         From: Ken Thompson <ken@bell.test>

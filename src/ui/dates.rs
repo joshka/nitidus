@@ -1,6 +1,11 @@
 //! Dates as the list and reader show them.
 
-use chrono::{DateTime, Datelike, FixedOffset, Local};
+use jiff::fmt::rfc2822;
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
+
+/// How recent a message must be for the list to show its weekday rather than its date.
+const WEEKDAY_WITHIN: SignedDuration = SignedDuration::from_hours(6 * 24);
 
 /// How old a message is, as the list's date bands group it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,12 +31,12 @@ pub enum Section {
 
 impl Section {
     /// The section a message sent at `date` falls in.
-    pub fn of(date: Option<DateTime<FixedOffset>>) -> Self {
+    pub fn of(date: Option<Timestamp>) -> Self {
         let Some(date) = date else {
             return Self::Undated;
         };
-        let days = (Local::now().date_naive() - date.with_timezone(&Local).date_naive()).num_days();
-        match days {
+        let age = ZonedDateTime::now().date() - local(date).date();
+        match age.get_days() {
             ..=0 => Self::Today,
             1 => Self::Yesterday,
             2..=6 => Self::ThisWeek,
@@ -54,37 +59,40 @@ impl Section {
 }
 
 /// A list date: the time today, the weekday this week, the day this year, else the full date.
-pub fn short(date: Option<DateTime<FixedOffset>>) -> String {
-    let Some(date) = date.map(|date| date.with_timezone(&Local)) else {
+pub fn short(date: Option<Timestamp>) -> String {
+    let Some(date) = date.map(local) else {
         return String::new();
     };
-    let now = Local::now();
-    let format = if date.date_naive() == now.date_naive() {
+    let now = ZonedDateTime::now();
+    let format = if date.date() == now.date() {
         "%H:%M"
-    } else if now.signed_duration_since(date).num_days() < 6 {
+    } else if now.duration_since(&date) < WEEKDAY_WITHIN {
         "%a %H:%M"
     } else if date.year() == now.year() {
         "%b %e"
     } else {
         "%Y-%m-%d"
     };
-    date.format(format).to_string()
+    date.strftime(format).to_string()
 }
 
 /// A header date as written (RFC 3339 or 2822) in local time, or as written when unparsable.
 pub fn long(raw: &str) -> String {
-    let parsed = DateTime::parse_from_rfc3339(raw).or_else(|_| DateTime::parse_from_rfc2822(raw));
-    let local = |date: DateTime<FixedOffset>| {
-        date.with_timezone(&Local)
-            .format("%a, %e %b %Y  %H:%M")
-            .to_string()
-    };
-    parsed.map_or_else(|_| raw.to_owned(), local)
+    let parsed = raw
+        .parse::<Timestamp>()
+        .or_else(|_| rfc2822::parse(raw).map(|date| date.timestamp()));
+    let format = |date| local(date).strftime("%a, %e %b %Y  %H:%M").to_string();
+    parsed.map_or_else(|_| raw.to_owned(), format)
+}
+
+/// `date` in the system's time zone.
+fn local(date: Timestamp) -> ZonedDateTime {
+    date.to_zoned_datetime(TimeZone::system())
 }
 
 #[cfg(test)]
 mod tests {
-    use chrono::Duration;
+    use jiff::ToSpan;
     use rstest::rstest;
 
     use super::*;
@@ -96,14 +104,12 @@ mod tests {
     #[case::this_month(20, Section::ThisMonth)]
     #[case::older(90, Section::Older)]
     fn a_date_falls_in_the_section_for_its_age(#[case] days_ago: i64, #[case] section: Section) {
-        let noon = Local::now()
-            .date_naive()
-            .and_hms_opt(12, 0, 0)
-            .expect("noon")
-            .and_local_timezone(Local)
-            .single()
-            .expect("one noon");
-        let date = (noon - Duration::days(days_ago)).fixed_offset();
+        let noon = ZonedDateTime::now()
+            .date()
+            .at(12, 0, 0, 0)
+            .to_zoned_datetime(TimeZone::system())
+            .expect("noon");
+        let date = (&noon - days_ago.days()).timestamp();
 
         assert_eq!(Section::of(Some(date)), section);
     }
@@ -118,7 +124,7 @@ mod tests {
 
     #[test]
     fn an_old_date_shows_in_full() {
-        let date = DateTime::parse_from_rfc3339("2020-01-03T12:00:00Z").expect("a date");
+        let date = "2020-01-03T12:00:00Z".parse().expect("a date");
 
         assert!(
             short(Some(date)).starts_with("2020-01-0"),

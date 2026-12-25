@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use chrono::{DateTime, FixedOffset};
-use serde::Deserialize;
+use jiff::Timestamp;
+use serde::{Deserialize, Deserializer};
 
 /// How many envelopes a page asks for.
 pub const PAGE_SIZE: usize = 50;
@@ -80,9 +80,9 @@ pub struct Envelope {
     #[serde(default)]
     pub from: Vec<Address>,
 
-    /// The `Date:` header, `None` when missing or unparsable.
-    #[serde(default)]
-    pub date: Option<DateTime<FixedOffset>>,
+    /// The `Date:` header, `None` when missing, unparsable or out of range.
+    #[serde(default, deserialize_with = "date_or_none")]
+    pub date: Option<Timestamp>,
 
     /// Whether the message carries an attachment, `None` when the backend can't tell.
     #[serde(default)]
@@ -123,6 +123,13 @@ impl Envelope {
     pub fn subject_or_placeholder(&self) -> &str {
         self.subject.as_deref().unwrap_or("(no subject)")
     }
+}
+
+/// Reads a date, or `None` for one [`Timestamp`] can't hold. Himalaya passes on whatever year the
+/// sender wrote, and failing on it would lose the whole page.
+fn date_or_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Timestamp>, D::Error> {
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(raw.and_then(|raw| raw.parse().ok()))
 }
 
 /// A flag as the backend spells it, with the IANA keyword it stands for.
@@ -246,6 +253,23 @@ mod tests {
             (envelope.sender(), envelope.subject_or_placeholder()),
             ("(unknown)", "(no subject)")
         );
+    }
+
+    #[rstest]
+    #[case::utc("2020-01-03T12:00:00Z", Some("2020-01-03T12:00:00Z"))]
+    #[case::offset("2020-01-03T12:00:00.5+05:30", Some("2020-01-03T06:30:00.5Z"))]
+    #[case::unknown_offset("2020-01-03T12:00:00-00:00", Some("2020-01-03T12:00:00Z"))]
+    #[case::past_the_last_timestamp("9999-12-31T23:59:59Z", None)]
+    #[case::five_digit_year("+12020-01-03T12:00:00Z", None)]
+    fn a_date_is_read_or_dropped_without_failing_the_envelope(
+        #[case] raw: &str,
+        #[case] date: Option<&str>,
+    ) {
+        let json = serde_json::json!({ "id": "1", "date": raw });
+
+        let envelope: Envelope = serde_json::from_value(json).expect("an envelope");
+
+        assert_eq!(envelope.date.map(|date| date.to_string()).as_deref(), date);
     }
 
     #[rstest]

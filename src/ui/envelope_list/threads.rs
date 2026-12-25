@@ -75,12 +75,12 @@ fn walk(index: usize, depth: u8, children: &[Vec<usize>], order: &mut Vec<(usize
 
 #[cfg(test)]
 mod tests {
-    use chrono::{Duration, Local};
+    use jiff::{SignedDuration, Timestamp};
 
     use super::*;
 
     fn envelope(id: &str, hours_ago: i64, parent: Option<&str>) -> Envelope {
-        let date = (Local::now() - Duration::hours(hours_ago)).fixed_offset();
+        let date = (Timestamp::now() - SignedDuration::from_hours(hours_ago)).to_string();
         let json = serde_json::json!({ "id": id, "date": date, "messageId": id, "inReplyTo": parent.into_iter().collect::<Vec<_>>() });
         serde_json::from_value(json).expect("an envelope")
     }

@@ -3,8 +3,8 @@
 [advisories]
 yanked = "deny"
 ignore = [
-  # chrono is flagged unmaintained. himalaya depends on it too, so dropping it here alone gains
-  # nothing; revisit when himalaya moves (likely to jiff).
+  # nitidus uses jiff; chrono only comes in through himalaya and the crates under it. Remove this
+  # when they stop using it.
   { id = "RUSTSEC-2026-0543", reason = "unmaintained, not vulnerable; himalaya still uses chrono" },
 ]
 
