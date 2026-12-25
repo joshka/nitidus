@@ -1803,7 +1803,6 @@ name = "nitidus"
 version = "0.2.1"
 dependencies = [
  "anyhow",
- "chrono",
  "clap",
  "himalaya",
  "html2text",
@@ -1811,6 +1810,7 @@ dependencies = [
  "insta",
  "io-pimdir",
  "itertools 0.16.0",
+ "jiff",
  "pimalaya-cli",
  "ratatui",
  "rstest",

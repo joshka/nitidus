@@ -109,7 +109,7 @@ impl Session {
 
     /// Writes a message into the inbox's `new/` under a unique name.
     fn deliver(&self, message: &str) -> io::Result<()> {
-        let name = format!("{}.sink", chrono::Utc::now().timestamp_micros());
+        let name = format!("{}.sink", jiff::Timestamp::now().as_microsecond());
         fs::write(self.inbox_new.join(name), message)
     }
 

@@ -255,13 +255,13 @@ impl Navigate for EnvelopeList {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{Duration, Local};
+    use jiff::{SignedDuration, Timestamp};
     use rstest::rstest;
 
     use super::*;
 
     fn envelope(id: &str, hours_ago: i64) -> Envelope {
-        let date = (Local::now() - Duration::hours(hours_ago)).fixed_offset();
+        let date = (Timestamp::now() - SignedDuration::from_hours(hours_ago)).to_string();
         let json = serde_json::json!({ "id": id, "date": date, "messageId": id });
         serde_json::from_value(json).expect("an envelope")
     }
