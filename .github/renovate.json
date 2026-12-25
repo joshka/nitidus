@@ -1,0 +1,14 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>joshka/renovate-config"],
+  "constraints": {
+    "ghActionsLock": "v0.5.1"
+  },
+  "packageRules": [
+    {
+      "description": "Actions updates wait for a person, so once a month is enough",
+      "matchManagers": ["github-actions"],
+      "extends": ["schedule:monthly"]
+    }
+  ]
+}
