@@ -58,5 +58,5 @@ build:
 
 # Check workflow syntax and security.
 lint-actions:
-    jactionlint --config-file .config/jactionlint.yaml
+    arbitre --config-file .config/arbitre.yaml
     zizmor --no-progress --strict-collection --persona pedantic .github
