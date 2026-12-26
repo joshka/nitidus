@@ -14,6 +14,7 @@ use serde::Deserialize;
 
 use crate::cli::ThemeChoice;
 use crate::model::{Query, Rule};
+use crate::ui::theme::Theme;
 
 /// How often the settings file is looked at.
 const WATCH_EVERY: Duration = Duration::from_secs(1);
@@ -25,6 +26,10 @@ pub struct Settings {
     /// Where the settings were read from, and where new views and rules are added.
     #[serde(skip)]
     pub path: PathBuf,
+
+    /// The palette the command line picked, which the file doesn't change.
+    #[serde(skip)]
+    pub picked_theme: Option<ThemeChoice>,
 
     /// The palette, unless the command line picks one.
     pub theme: Option<ThemeChoice>,
@@ -55,6 +60,14 @@ pub struct Settings {
 
     /// What to do by itself with new mail in the inbox.
     pub rules: Vec<Rule>,
+}
+
+impl Settings {
+    /// The palette to draw with.
+    pub fn palette(&self) -> Theme {
+        let choice = self.picked_theme.or(self.theme);
+        choice.unwrap_or(ThemeChoice::Auto).resolve()
+    }
 }
 
 /// How the list opens; every one of these has a key to change it for the run.

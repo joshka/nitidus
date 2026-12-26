@@ -23,10 +23,10 @@ mod terminal;
 mod ui;
 mod worker;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::Parser;
 
-use crate::cli::{Cli, CliCommand, DemoArgs, ThemeChoice};
+use crate::cli::{Cli, CliCommand, DemoArgs};
 use crate::demo::{Demo, Store};
 use crate::settings::Settings;
 use crate::worker::AccountSpec;
@@ -38,13 +38,29 @@ fn main() -> Result<()> {
         None => {
             let path = cli.settings.clone().unwrap_or_else(Settings::default_path);
             let settings = Settings::load(&path)?;
-            let account = AccountSpec {
-                config: cli.config.clone(),
-                account: cli.account.clone(),
-                database: Some(settings::default_database()),
-            };
-            run(&account.named(), settings, &cli)
+            run(&configured(&cli).named(), settings, &cli)
         }
+        Some(CliCommand::Send) => send(&configured(&cli)),
+    }
+}
+
+/// The account the command line names, with the user's own database.
+fn configured(cli: &Cli) -> AccountSpec {
+    AccountSpec {
+        config: cli.config.clone(),
+        account: cli.account.clone(),
+        database: Some(settings::default_database()),
+    }
+}
+
+/// Sends what is due from every account, without a screen. Quiet when all is well, so a scheduler
+/// only has problems to report.
+fn send(account: &AccountSpec) -> Result<()> {
+    let cleared = worker::clear(account, None)?;
+    if cleared.problems.is_empty() {
+        Ok(())
+    } else {
+        bail!("{}", cleared.problems.join("\n"))
     }
 }
 
@@ -79,10 +95,23 @@ fn print_config_path(demo: &Demo) {
 }
 
 /// Runs the app on `account`, opening the mailbox the command line names first.
-fn run(account: &AccountSpec, settings: Settings, cli: &Cli) -> Result<()> {
-    let theme = cli.theme.or(settings.theme).unwrap_or(ThemeChoice::Auto);
-    ui::theme::set(theme.resolve());
+fn run(account: &AccountSpec, mut settings: Settings, cli: &Cli) -> Result<()> {
+    settings.picked_theme = cli.theme;
+    ui::theme::set(settings.palette());
     app::use_keys(&settings.keys)?;
     let app = app::App::new(account, settings, cli.mailbox.clone());
-    terminal::run(ui::theme().bg, |terminal| app.run(terminal))
+    let left = terminal::run(ui::theme().bg, |terminal| app.run(terminal))?;
+    if let Some(left) = left {
+        say_afterwards(&left);
+    }
+    Ok(())
+}
+
+/// Says something once the terminal is the shell's again.
+#[expect(
+    clippy::print_stderr,
+    reason = "the screen is gone, and unsent mail must not go unmentioned"
+)]
+fn say_afterwards(text: &str) {
+    eprintln!("{text}");
 }

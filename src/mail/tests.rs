@@ -110,17 +110,90 @@ fn a_reply_to_self_arrives_threaded_with_the_quote_once() {
     assert!(find(&mut client, "Sent", "Re: Weekend hike?").is_some());
 }
 
+#[test]
+fn a_reply_threads_though_the_message_it_answers_was_archived() {
+    let (_dir, mut client) = demo_client();
+    let source = reference(&mut client, "INBOX", "Weekend hike?");
+    let draft = draft_reply(&mut client, source.clone(), "Count me in!");
+    let archived = Transfer {
+        from: Selection {
+            mailbox: source.mailbox,
+            ids: vec![source.id],
+        },
+        to: "Archive".into(),
+    };
+    client.move_messages(&archived).expect("a move");
+
+    client.submit(&draft, Submit::Send).expect("a send");
+
+    let parent = find(&mut client, "Archive", "Weekend hike?").expect("the parent");
+    let reply = find(&mut client, "INBOX", "Re: Weekend hike?").expect("the delivered reply");
+    assert_eq!(reply.in_reply_to.first(), parent.message_id.as_ref());
+    assert!(parent.has(Keyword::Answered));
+}
+
+#[test]
+fn a_reply_saved_and_opened_again_still_threads() {
+    let (_dir, mut client) = demo_client();
+    let source = reference(&mut client, "INBOX", "Weekend hike?");
+    let parent = find(&mut client, "INBOX", "Weekend hike?").expect("the parent");
+    let draft = draft_reply(&mut client, source, "Let me think");
+    client.submit(&draft, Submit::SaveDraft).expect("a save");
+    let kind = ComposeKind::Draft(reference(&mut client, "Drafts", "Re: Weekend hike?"));
+
+    let template = client.template(&kind, None).expect("the saved draft");
+    let reopened = Draft::from_template(kind, template);
+    client.submit(&reopened, Submit::Send).expect("a send");
+
+    let reply = find(&mut client, "INBOX", "Re: Weekend hike?").expect("the delivered reply");
+    assert_eq!(reply.in_reply_to.first(), parent.message_id.as_ref());
+    assert!(find(&mut client, "Drafts", "Re: Weekend hike?").is_none());
+}
+
+#[test]
+fn a_draft_begun_offline_reads_like_any_other() {
+    let (_dir, mut client) = demo_client();
+    for subject in ["Weekend hike?", "Difference engine no. 2 - drawings"] {
+        let source = reference(&mut client, "INBOX", subject);
+        let kept = client.read_message(&source).expect("the message");
+        let reply = |scope| ComposeKind::Reply {
+            source: source.clone(),
+            scope,
+        };
+        let kinds = [
+            ComposeKind::New,
+            reply(ReplyScope::Sender),
+            reply(ReplyScope::All),
+            ComposeKind::Forward(source.clone()),
+        ];
+        for kind in kinds {
+            let online = client.template(&kind, Some(&kept)).expect("a template");
+            let offline = client.offline_template(&kind, Some(&kept));
+
+            let online = Draft::from_template(kind.clone(), online);
+            let offline = Draft::from_template(kind, offline.expect("a template"));
+            assert_eq!(format!("{offline:#?}"), format!("{online:#?}"));
+        }
+    }
+}
+
 /// Replies to `source`, addressed back to the demo account, `text` above the quote.
 fn reply_to_self(client: &mut MailClient, source: MessageRef, text: &str) -> super::Receipt {
+    let draft = draft_reply(client, source, text);
+    client.submit(&draft, Submit::Send).expect("a send")
+}
+
+/// A reply to `source`, addressed back to the demo account, `text` above the quote.
+fn draft_reply(client: &mut MailClient, source: MessageRef, text: &str) -> Draft {
     let kind = ComposeKind::Reply {
         source,
         scope: ReplyScope::Sender,
     };
-    let template = client.template(&kind).expect("a template");
+    let template = client.template(&kind, None).expect("a template");
     let mut draft = Draft::from_template(kind, template);
     draft.to = vec!["Rae Field <rae@nitidus.test>".into()];
     draft.body = format!("{text}\n\n{}", draft.body);
-    client.submit(&draft, Submit::Send).expect("a send")
+    draft
 }
 
 /// How many times `phrase` appears in the inbox message `id`.
@@ -144,7 +217,9 @@ fn delivered(dir: &Path) -> usize {
 #[test]
 fn a_reopened_draft_replaces_itself() {
     let (_dir, mut client) = demo_client();
-    let template = client.template(&ComposeKind::New).expect("a template");
+    let template = client
+        .template(&ComposeKind::New, None)
+        .expect("a template");
     let mut draft = Draft::from_template(ComposeKind::New, template);
     draft.to = vec!["ada@analytical.test".into()];
     "Loop notes".clone_into(&mut draft.subject);
@@ -153,7 +228,7 @@ fn a_reopened_draft_replaces_itself() {
     let kind = ComposeKind::Draft(saved);
     let mut reopened = Draft::from_template(
         kind.clone(),
-        client.template(&kind).expect("the saved draft"),
+        client.template(&kind, None).expect("the saved draft"),
     );
 
     "Loop notes v2".clone_into(&mut reopened.subject);
@@ -175,7 +250,9 @@ fn a_reopened_draft_keeps_its_words_files_and_blind_copies() {
     let (dir, mut client) = demo_client();
     let file = dir.path().join("notes é.txt");
     std::fs::write(&file, "loops").expect("a file");
-    let template = client.template(&ComposeKind::New).expect("a template");
+    let template = client
+        .template(&ComposeKind::New, None)
+        .expect("a template");
     let mut draft = Draft::from_template(ComposeKind::New, template);
     draft.bcc = vec!["grace@cobol.test".into()];
     "Café notes = 100%".clone_into(&mut draft.subject);
@@ -185,7 +262,7 @@ fn a_reopened_draft_keeps_its_words_files_and_blind_copies() {
     let saved = reference(&mut client, "Drafts", "Café notes = 100%");
     let kind = ComposeKind::Draft(saved);
 
-    let reopened = client.template(&kind).expect("the saved draft");
+    let reopened = client.template(&kind, None).expect("the saved draft");
     let reopened = Draft::from_template(kind, reopened);
 
     assert_eq!(reopened.body.trim_end(), draft.body.trim_end());
@@ -200,7 +277,10 @@ fn a_forward_carries_the_attachments() {
     let source = reference(&mut client, "INBOX", "Difference engine no. 2 - drawings");
     let kind = ComposeKind::Forward(source);
 
-    let draft = Draft::from_template(kind.clone(), client.template(&kind).expect("a template"));
+    let draft = Draft::from_template(
+        kind.clone(),
+        client.template(&kind, None).expect("a template"),
+    );
 
     assert_eq!(draft.carried, ["engine-notes.pdf"]);
     assert_eq!(draft.subject, "Fwd: Difference engine no. 2 - drawings");

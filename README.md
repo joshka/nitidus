@@ -45,7 +45,8 @@ nitidus demo             # a fake Maildir account, no login needed
   groups by date or by thread (`T`), shows one line per message when compact (`C`), and picks up new
   mail every 30 seconds.
 - Instant and offline: mail that was listed or read is kept in a local database, so mailboxes open
-  at once and stay readable without a connection.
+  at once and stay readable without a connection. Moves, flags and mail written offline wait, and go
+  out when the connection returns.
 - Notifications folded: conversations and runs of automated mail share a row (`b`), and subjects
   from GitHub and CI are tidied into a repository, a result and a number (`t`).
 - Reading: plain text and HTML, quoted text set off, the whole conversation with your replies from
@@ -95,13 +96,15 @@ The composer opens your `$VISUAL` / `$EDITOR` on a plain file: headers (`To:`, `
 `Subject:`, and `Attach:` lines naming files), a blank line, then the body. Back in nitidus you
 review it: `s` sends, `w` sends later, `d` saves a draft, `t` `c` `b` change To, Cc and Bcc, `a`
 attaches and `A` detaches a file, `e` edits again, `x` discards. A message set to go out later does
-so only while nitidus is running on its account, or when it next starts.
+so while nitidus is running, whichever account is open, or when it next starts. To send it with
+nitidus closed, have cron or launchd run `nitidus send` every few minutes; it needs passwords it can
+read without asking.
 
 ## Settings
 
 Accounts belong to Himalaya. How nitidus shows and handles mail is in
-`~/.config/nitidus/config.toml`, which need not exist. Changes apply as soon as it is saved, except
-the theme. These are the defaults, with examples for the parts that start empty:
+`~/.config/nitidus/config.toml`, which need not exist. Changes apply as soon as it is saved. These
+are the defaults, with examples for the parts that start empty:
 
 ```toml
 theme = "auto"            # auto, dark or light

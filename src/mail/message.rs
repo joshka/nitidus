@@ -61,6 +61,14 @@ pub struct Headers {
     #[serde(default)]
     pub references: Vec<String>,
 
+    /// The ids of `In-Reply-To`.
+    #[serde(default)]
+    pub in_reply_to: Vec<String>,
+
+    /// Where the sender wants answers to go, empty for their own address.
+    #[serde(default)]
+    pub reply_to: Vec<Address>,
+
     /// The mailing list the message came through.
     #[serde(default)]
     pub list_id: Option<String>,

@@ -26,20 +26,53 @@ backend and nitidus still never talks to a server itself.
 
 ## The journal
 
-Moves, deletes and sends are written down before the screen changes, then wait a few seconds so undo
-costs nothing. A run that ends early leaves its entries, and the next one finishes them:
+Moves, deletes, flags and sends are written down before the screen changes. All but flags then wait
+a few seconds so undo costs nothing. A run that ends early leaves its entries, and the next one
+finishes them:
 
-- Moves and deletes find their messages again by `Message-ID`. An old id must never pick out another
-  message.
+- Moves, deletes and flags find their messages again by `Message-ID`. An old id must never pick out
+  another message. JMAP servers may refuse that search, but a JMAP id stays with its message, so
+  there the old ids are looked up and count only with the right `Message-ID` and mailbox.
 - A draft that never went out is queued again, with the usual time to take it back.
 - A draft that was handed over but not confirmed may have been sent, so it is saved to Drafts and
   never sent again. A duplicate is worse than a question.
 
 Each run holds a lock on a file of its own, so two running at once never finish each other's
-entries.
+entries. Entries no run holds are also finished for the accounts that aren't open, and by
+`nitidus send`, which has no screen: a scheduler runs it to send mail while nitidus is closed.
+nitidus installs no background service of its own; the user's scheduler already is one.
+
+## Without a connection
+
+Nothing is handed over until the backend has answered something in this run, and nothing after it
+stops answering, until the check for new mail gets through. What failed on the way is told apart by
+how far it got:
+
+- The server was never reached: nothing was done, so it goes again as it was, even mail.
+- The connection was lost before the answer: it may have been done. Moves, deletes and flags are
+  finished as after a run that ended early; mail is not sent again, and its draft opens instead.
+- The backend answered and refused: the change is put back, and says why.
+
+Himalaya has no code for the first two, so `worker/outage.rs` reads them from the error's causes.
+
+Himalaya connects before it makes even an empty template, so a draft begun offline starts from the
+local copy instead, by the same rules. A test holds the two to the same result.
+
+## Threads
+
+A draft keeps the `Message-ID`s of its conversation. `message reply` reads the message it answers
+when it sends, by an id that is wrong once that message is archived, and a reply saved to Drafts
+loses the link. So Himalaya builds a reply as a new message, nitidus puts `In-Reply-To` and
+`References` before it, and `message send` sends that.
 
 ## Consequences
 
 - `rusqlite` with SQLite compiled in, rather than a system library that varies.
 - Mail is on disk unencrypted, readable by its owner alone (mode 0600), as with any mail client that
-  works offline.
+  works offline. An encrypted file would need its key at every start, from a prompt or a keychain,
+  and any program running as the same user could ask for it too. Disk encryption covers a lost
+  machine without either.
+- Snoozes are nitidus's alone. No mail protocol has them, and Himalaya has no command for them, so
+  another client goes on showing the message in the inbox. The other way, moving it to a mailbox and
+  back, would show everywhere, but the way back needs nitidus running at the right moment. A snoozed
+  message that stays visible elsewhere is a nuisance; one that never returns is lost.

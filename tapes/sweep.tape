@@ -12,7 +12,7 @@ Set KeyboardOverlayLocation CaptionRow
 Hide
 Type "clear && ./target/debug/nitidus --account work demo"
 Enter
-Wait+Screen /Tomas Lind/
+Wait+Screen /Nightly build passed/
 Sleep 600ms
 Show
 Sleep 1s

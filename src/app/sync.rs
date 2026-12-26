@@ -30,7 +30,12 @@ impl App {
             .pending
             .iter()
             .any(|pending| pending.lane == Lane::Background);
-        if busy || self.opened.is_none() || self.last_check.elapsed() < every {
+        if busy || self.last_check.elapsed() < every {
+            return;
+        }
+        if self.opened.is_none() {
+            self.last_check = Instant::now();
+            self.request("Loading mailboxes", Request::Mailboxes);
             return;
         }
         self.check_open_mailbox();
@@ -106,7 +111,6 @@ impl App {
 
     /// A page arrived.
     pub(super) fn listed(&mut self, asked: Ticket, listing: &Listing, page: EnvelopePage) {
-        self.sidebar.offline = false;
         match listing.purpose {
             ListingPurpose::Open | ListingPurpose::Check => self.first_page(asked, listing, page),
             ListingPurpose::Pass => self.pass_page(asked, listing, page),
@@ -210,7 +214,7 @@ impl App {
                 self.boxes.abandon_pass(&listing.query.mailbox);
                 self.take_up(&listing.query.mailbox);
             }
-            ListingPurpose::Open | ListingPurpose::Check => self.sidebar.offline = true,
+            ListingPurpose::Open | ListingPurpose::Check => self.disconnected(),
             ListingPurpose::Search => {}
         }
     }
@@ -218,6 +222,13 @@ impl App {
     /// Shows the open mailbox or search as it stands, keeping the selection where it is.
     pub(super) fn show_list(&mut self) {
         self.show_list_keeping(Keep::Place);
+    }
+
+    /// Shows the open mailbox as it stands, once one is open.
+    pub(super) fn show_list_if_open(&mut self) {
+        if self.opened.is_some() {
+            self.show_list();
+        }
     }
 
     /// Shows the open mailbox or search as it stands.
@@ -292,7 +303,7 @@ impl App {
         self.show_mailboxes(mailboxes);
         self.count_mailboxes();
         self.gather_answers();
-        self.finish_left_over();
+        self.take_on_left_over();
     }
 
     /// Lists the sent messages, and loads the archive kept from before: with the inbox, these hold

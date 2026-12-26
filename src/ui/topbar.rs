@@ -19,6 +19,9 @@ pub struct TopBar<'a> {
     /// What is running, if anything.
     pub busy: Option<&'a str>,
 
+    /// What to say when nothing is running, such as that there is no connection.
+    pub standing: Option<String>,
+
     /// The frame count, which turns the spinner.
     pub tick: usize,
 }
@@ -37,6 +40,14 @@ impl Widget for TopBar<'_> {
             Line::from(vec![spinner, busy])
                 .right_aligned()
                 .render(area, buf);
+        } else if let Some(standing) = self.standing {
+            // A span, as a line's own style would color the title too.
+            Line::from(Span::styled(
+                format!("{standing} "),
+                Style::new().fg(t.error),
+            ))
+            .right_aligned()
+            .render(area, buf);
         }
     }
 }
@@ -71,6 +82,7 @@ mod tests {
             account: "demo",
             place: "INBOX",
             busy: Some("Reading"),
+            standing: None,
             tick: 0,
         };
 

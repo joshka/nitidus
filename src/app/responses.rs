@@ -5,7 +5,7 @@ use itertools::Itertools as _;
 use super::triage::plural;
 use super::{App, Awaiting};
 use crate::mail::{DeleteAction, Message, MessageRef, Receipt};
-use crate::worker::{BringBack, Failure, ListingPurpose, Response, Ticket, Write};
+use crate::worker::{BringBack, Failure, ListingPurpose, Reach, Response, Ticket, Write};
 
 impl Awaiting {
     /// Whether nobody is waiting to see it, so a failure needs no mention.
@@ -16,9 +16,7 @@ impl Awaiting {
                 listing.purpose,
                 ListingPurpose::Check | ListingPurpose::Pass
             ),
-            Self::Errand(_) | Self::LeftOver(_) | Self::Flag(_) | Self::Draft | Self::Read(_) => {
-                false
-            }
+            Self::Errand(_) | Self::BringBack(_) | Self::Draft | Self::Read(_) => false,
         }
     }
 }
@@ -27,6 +25,7 @@ impl App {
     /// Folds in the answer to the request with `ticket`.
     pub(super) fn on_response(&mut self, ticket: Ticket, response: Response) {
         let settles = self.awaiting.remove(&ticket);
+        self.hear(&response);
         match response {
             Response::Accounts(accounts) => self.pick_account(accounts),
             Response::Mailboxes(mailboxes) => self.mailboxes_listed(mailboxes),
@@ -40,8 +39,9 @@ impl App {
             Response::Source(message, source) => self.source_read(&message, source),
             Response::Wrote(write, receipt) => self.wrote(settles.as_ref(), &write, &receipt),
             Response::BroughtBack(back, count) => self.brought_back(back, count),
-            Response::Finished => self.left_over_done(settles.as_ref()),
+            Response::Finished => self.finished(settles.as_ref()),
             Response::MailboxesChanged(said) => self.mailboxes_changed(said),
+            Response::Cleared(cleared) => self.others_cleared(&cleared),
             Response::Template(draft) => self.draft_ready(*draft),
             Response::Submitted(submit, receipt) => {
                 self.submitted(settles.as_ref(), submit, &receipt);
@@ -77,8 +77,6 @@ impl App {
         let announced = matches!(settles, Some(Awaiting::Errand(_)));
         if let Some(&Awaiting::Errand(id)) = settles {
             self.errand_done(id, receipt);
-        } else if let Some(&Awaiting::Flag(effect)) = settles {
-            self.boxes.confirm(effect, self.latest, receipt);
         }
         let all_went = receipt.errors.is_empty();
         let said = describe(&self.labeled(write), receipt);
@@ -107,12 +105,10 @@ impl App {
         self.check_mailbox(back.to);
     }
 
-    /// Something an earlier run left undone was done.
-    fn left_over_done(&mut self, settles: Option<&Awaiting>) {
-        if let Some(&Awaiting::LeftOver(id)) = settles {
-            let crossed_out = self.boxes.store.journal_done(id);
-            self.boxes.settle(crossed_out);
-            self.check_open_mailbox();
+    /// A second attempt at an errand went through.
+    fn finished(&mut self, settles: Option<&Awaiting>) {
+        if let Some(&Awaiting::Errand(id)) = settles {
+            self.errand_finished(id);
         }
     }
 
@@ -162,26 +158,36 @@ impl App {
             Some(settles) => settles.is_quiet(),
             None => failure.action == "count",
         };
-        if !quiet {
+        if self.will_try_again(settles.as_ref(), failure.reach) {
+            self.info(match failure.action {
+                "send" => "Couldn't reach the server; the message goes out once it answers",
+                _ => "Offline: this goes out once there is a connection",
+            });
+        } else if !quiet {
             self.error(format!("{}: {}", failure.action, failure.error));
         }
         if let Some(settles) = settles {
-            self.put_right(settles);
+            self.put_right(settles, failure.reach);
         }
     }
 
-    /// Undoes on screen what a failed request was going to do.
-    fn put_right(&mut self, settles: Awaiting) {
+    /// Whether what failed is kept for another try.
+    fn will_try_again(&self, settles: Option<&Awaiting>, reach: Reach) -> bool {
         match settles {
-            Awaiting::Errand(id) => self.errand_failed(id),
-            Awaiting::Flag(effect) => {
-                self.boxes.forget(effect);
-                self.show_list();
-            }
+            Some(&Awaiting::Errand(id)) => self.outbox.keeps(id, reach),
+            _ => false,
+        }
+    }
+
+    /// Undoes on screen what a failed request was going to do, or keeps it for another try.
+    fn put_right(&mut self, settles: Awaiting, reach: Reach) {
+        match settles {
+            Awaiting::Errand(id) => self.errand_failed(id, reach),
+            Awaiting::BringBack(back) if reach != Reach::Refused => self.bring_back_later(back),
+            Awaiting::BringBack(_) | Awaiting::Draft => {}
             Awaiting::Read(asked) => self.read_failed(&asked),
             Awaiting::Ahead(asked) => self.fetched_ahead(&asked, None),
             Awaiting::Listing(listing) => self.listing_failed(&listing),
-            Awaiting::LeftOver(_) | Awaiting::Draft => {}
         }
     }
 }

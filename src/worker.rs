@@ -8,6 +8,7 @@
 //! answer comes back with it.
 
 mod lanes;
+mod leftovers;
 mod request;
 mod response;
 
@@ -16,11 +17,13 @@ use std::sync::mpsc::{self, Receiver};
 
 use self::lanes::{Answer, Lanes};
 pub use self::lanes::{Lane, Ticket};
+pub use self::leftovers::{Cleared, clear};
 pub use self::request::{
-    AfterDownload, BringBack, Download, FlagUpdate, Listing, ListingPurpose, MailboxRename, Request,
+    AfterDownload, BringBack, Download, Listing, ListingPurpose, MailboxRename, Opening, Request,
 };
 pub use self::response::{Failure, Response, Write};
 use crate::mail::MailClient;
+pub use crate::mail::Reach;
 
 /// The app's end of the worker threads.
 pub struct Worker {

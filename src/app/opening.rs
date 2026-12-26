@@ -7,10 +7,9 @@
 use std::time::Instant;
 
 use super::{App, Awaiting};
-use crate::mail::{Envelope, FlagChange, Keyword, Message, MessageRef, Selection};
-use crate::model::Change;
+use crate::mail::{Envelope, FlagChange, FlagUpdate, Keyword, Message, MessageRef, Selection};
 use crate::ui::reader::Turn;
-use crate::worker::{FlagUpdate, Request};
+use crate::worker::Request;
 
 /// Where opening the selected message has got.
 #[derive(Default)]
@@ -199,22 +198,6 @@ impl App {
     /// Leaves the message shown as it is, as when the user just said whether it is read.
     pub(super) fn leave_seen_alone(&mut self) {
         self.opening.shown_at = None;
-    }
-
-    /// Changes a flag in the list at once, and in the backend.
-    pub(super) fn send_flag(&mut self, update: FlagUpdate) {
-        let Selection { mailbox, ids } = update.selection.clone();
-        let (keyword, change) = (update.keyword, update.change);
-        let effect = self
-            .boxes
-            .change(mailbox, ids.clone(), Change::Flag(keyword, change));
-        if update.selection.mailbox == self.mailbox() {
-            self.list
-                .edit(&ids, |envelope| envelope.apply(keyword, change));
-        }
-        self.recount();
-        let ticket = self.track("Updating", Request::Flag(update));
-        self.awaiting.insert(ticket, Awaiting::Flag(effect));
     }
 
     /// Fetches the messages after the selected one, so moving on is instant.

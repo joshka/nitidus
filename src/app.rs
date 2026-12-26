@@ -8,6 +8,8 @@
 mod action;
 mod arrivals;
 mod compose;
+mod connection;
+mod elsewhere;
 mod go;
 mod keymap;
 mod mailboxes;
@@ -39,6 +41,7 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, Ke
 
 use self::arrivals::Attention;
 use self::compose::Drafting;
+use self::connection::Connection;
 pub use self::keymap::customize as use_keys;
 use self::mouse::Panes;
 use self::navigation::Focus;
@@ -47,14 +50,14 @@ use self::opening::Opening;
 use self::outbox::Outbox;
 use self::overlay::Overlay;
 use crate::mail::MessageRef;
-use crate::model::{Boxes, EffectId, Query};
+use crate::model::{Boxes, Query};
 use crate::settings::{ReaderPlace, Settings, Watch};
 use crate::store::Store;
 use crate::terminal;
 use crate::ui::envelope_list::EnvelopeList;
 use crate::ui::reader::Reader;
 use crate::ui::sidebar::{Sidebar, View};
-use crate::worker::{AccountSpec, Lane, Listing, Request, Ticket, Worker};
+use crate::worker::{AccountSpec, BringBack, Lane, Listing, Request, Ticket, Worker};
 
 /// How long the loop waits for a key before drawing again, which also turns the spinner.
 const FRAME: Duration = Duration::from_millis(80);
@@ -93,6 +96,9 @@ pub struct App {
 
     /// The worker running mail commands.
     worker: Worker,
+
+    /// Whether the backend answers.
+    connection: Connection,
 
     /// The mailbox list.
     sidebar: Sidebar,
@@ -145,6 +151,9 @@ pub struct App {
     /// When the mailboxes were last counted.
     last_count: Instant,
 
+    /// When the other accounts were last looked at for mail to send.
+    last_clear: Option<Instant>,
+
     /// Where the panes are, for the mouse.
     panes: Panes,
 
@@ -166,11 +175,8 @@ enum Awaiting {
     /// The errand with this number.
     Errand(i64),
 
-    /// An entry an earlier run left in the journal.
-    LeftOver(i64),
-
-    /// A flag change shown before it was confirmed.
-    Flag(EffectId),
+    /// Messages an undo is moving back.
+    BringBack(BringBack),
 
     /// The draft under review, saved.
     Draft,
@@ -214,6 +220,7 @@ impl App {
             awaiting: HashMap::new(),
             latest: Ticket::default(),
             worker: Worker::spawn(account),
+            connection: Connection::default(),
             sidebar: Sidebar::new(
                 name,
                 views.map_or_else(View::standard, |views| View::all(views)),
@@ -234,6 +241,7 @@ impl App {
             initial_mailbox: mailbox,
             last_check: Instant::now(),
             last_count: Instant::now(),
+            last_clear: None,
             tick: 0,
             panes: Panes::default(),
             attention: Attention::Here,
@@ -254,12 +262,14 @@ impl App {
         if !kept.is_empty() {
             self.show_mailboxes(kept);
         }
+        self.take_on_left_over();
         self.reopen_left_draft();
         self.request("Loading mailboxes", Request::Mailboxes);
     }
 
-    /// Runs until the user quits: draw, take worker answers, take a key, then housekeeping.
-    pub fn run(mut self, terminal: &mut DefaultTerminal) -> Result<()> {
+    /// Runs until the user quits: draw, take worker answers, take a key, then housekeeping. Answers
+    /// what to say of changes that couldn't go out.
+    pub fn run(mut self, terminal: &mut DefaultTerminal) -> Result<Option<String>> {
         terminal::listen(self.settings.mouse);
         while !self.quit {
             terminal.draw(|frame| self.render(frame))?;
@@ -271,7 +281,7 @@ impl App {
             self.housekeeping();
         }
         self.finish_writes();
-        Ok(())
+        Ok(self.left_waiting())
     }
 
     /// Sends what still waits and lets the worker finish, so quitting loses nothing. What is
@@ -370,6 +380,7 @@ impl App {
             self.notice = None;
         }
         self.send_due();
+        self.clear_others_when_due();
         self.mark_seen_when_due();
         self.check_when_due();
         self.reload_when_changed();

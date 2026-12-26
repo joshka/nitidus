@@ -1,7 +1,8 @@
 //! What the worker answers.
 
+use super::leftovers::Cleared;
 use super::request::{AfterDownload, BringBack};
-use crate::mail::{Draft, EnvelopePage, Mailbox, Message, MessageRef, Receipt, Submit};
+use crate::mail::{Draft, EnvelopePage, Mailbox, Message, MessageRef, Reach, Receipt, Submit};
 
 /// An answer to one request.
 pub enum Response {
@@ -43,6 +44,9 @@ pub enum Response {
 
     /// Attachments were written to these paths.
     Downloaded(Vec<String>, AfterDownload),
+
+    /// What was due in the other accounts was done.
+    Cleared(Cleared),
 
     /// The request failed.
     Failed(Failure),
@@ -86,6 +90,9 @@ pub struct Failure {
 
     /// The error with its whole chain of causes.
     pub error: String,
+
+    /// How far the request got.
+    pub reach: Reach,
 }
 
 impl Response {
@@ -94,6 +101,7 @@ impl Response {
         Self::Failed(Failure {
             action,
             error: format!("{error:#}"),
+            reach: Reach::of(error),
         })
     }
 }

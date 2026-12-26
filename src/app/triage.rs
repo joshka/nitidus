@@ -5,9 +5,9 @@ use super::App;
 use super::action::Triage;
 use super::outbox::Undo;
 use super::overlay::{ConfirmFor, Overlay, PickFor};
-use crate::mail::{FlagChange, Keyword, Role, Selection, Transfer};
+use crate::mail::{FlagChange, FlagUpdate, Keyword, Role, Selection, Transfer};
 use crate::ui::overlay::{Confirm, Picker};
-use crate::worker::{FlagUpdate, Request};
+use crate::worker::Request;
 
 impl App {
     /// Performs a triage action.

@@ -344,6 +344,28 @@ impl Boxes {
         self.effects.add(mailbox, ids, change)
     }
 
+    /// The `Message-ID`s of the messages of `mailbox` with these `ids`.
+    pub fn message_ids(&self, mailbox: &str, ids: &[String]) -> Vec<String> {
+        let envelopes = self.mirrors.get(mailbox).into_iter();
+        envelopes
+            .flat_map(Mirror::envelopes)
+            .filter(|envelope| ids.contains(&envelope.id))
+            .filter_map(|envelope| envelope.message_id.clone())
+            .collect()
+    }
+
+    /// The ids `mailbox` gives the messages with these `Message-ID`s.
+    pub fn ids_of(&mut self, mailbox: &str, message_ids: &[String]) -> Vec<String> {
+        self.load(mailbox);
+        let known = |id: &Option<String>| id.as_ref().is_some_and(|id| message_ids.contains(id));
+        let envelopes = self.mirrors.get(mailbox).into_iter();
+        envelopes
+            .flat_map(Mirror::envelopes)
+            .filter(|envelope| known(&envelope.message_id))
+            .map(|envelope| envelope.id.clone())
+            .collect()
+    }
+
     /// The backend made a change, all but what `receipt` names; `latest` is the last ticket given
     /// out. Answers whether everything went through.
     pub fn confirm(&mut self, id: EffectId, latest: Ticket, receipt: &Receipt) -> bool {

@@ -9,12 +9,17 @@ mod draft;
 mod envelope;
 mod mailbox;
 mod message;
+mod outage;
 mod receipt;
 mod selection;
 mod suggestion;
 
 #[cfg(test)]
 pub mod fixtures;
+#[cfg(test)]
+mod jmap_server;
+#[cfg(test)]
+mod jmap_tests;
 #[cfg(test)]
 mod pimdir_tests;
 #[cfg(test)]
@@ -27,6 +32,7 @@ pub use envelope::{
 };
 pub use mailbox::{Mailbox, Role};
 pub use message::{Headers, Message};
+pub use outage::Reach;
 pub use receipt::{DeleteAction, Receipt};
-pub use selection::{MessageRef, Selection, Transfer};
+pub use selection::{FlagUpdate, MessageRef, Selection, Transfer};
 pub use suggestion::{Suggestion, suggestions};

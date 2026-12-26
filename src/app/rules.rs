@@ -12,12 +12,11 @@ use super::App;
 use super::outbox::Undo;
 use super::overlay::{ConfirmFor, Overlay};
 use super::triage::plural;
-use crate::mail::{Envelope, FlagChange, Keyword, Role, Selection, Transfer};
+use crate::mail::{Envelope, FlagChange, FlagUpdate, Keyword, Role, Selection, Transfer};
 use crate::model::{Change, Deed, Rule, deeds_for};
 use crate::settings::{Settings, Watch};
 use crate::store::Errand;
 use crate::ui::overlay::{Confirm, Outcome, Picker};
-use crate::worker::FlagUpdate;
 
 /// What is being chosen while a rule is made.
 pub enum MakingRule {
