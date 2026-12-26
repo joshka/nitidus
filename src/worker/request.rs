@@ -8,8 +8,8 @@ use super::leftovers::clear;
 use super::response::{Response, Write};
 use super::{AccountSpec, Lane, Reach};
 use crate::mail::{
-    ComposeKind, Draft, FlagUpdate, MailClient, Message, MessageRef, PageQuery, Receipt, Selection,
-    Submit, Transfer,
+    ComposeKind, Draft, FlagUpdate, Labeling, MailClient, Message, MessageRef, PageQuery, Receipt,
+    Selection, Submit, Transfer,
 };
 use crate::store::Errand;
 
@@ -53,6 +53,12 @@ pub enum Request {
 
     /// Do what a run that ended early left undone.
     Finish(Box<Errand>),
+
+    /// Which mailboxes these messages are in.
+    Labels(Vec<String>),
+
+    /// Put a label on messages or take it off.
+    Label(Labeling),
 
     /// Create a mailbox by name.
     CreateMailbox(String),
@@ -184,12 +190,14 @@ impl Request {
             | Self::Mailboxes
             | Self::Read(_)
             | Self::Source(_)
+            | Self::Labels(_)
             | Self::Template(_)
             | Self::Download(_) => Lane::Read,
             Self::Counts | Self::Fetch(_) | Self::ClearOthers(_) => Lane::Background,
             Self::Flag(_)
             | Self::Move(_)
             | Self::Copy(_)
+            | Self::Label(_)
             | Self::Delete(_)
             | Self::BringBack(_)
             | Self::Finish(_)
@@ -206,6 +214,7 @@ impl Request {
     }
 
     /// Runs the request over the session and answers it.
+    #[expect(clippy::too_many_lines, reason = "one line per request")]
     pub fn run(self, client: &mut MailClient) -> Response {
         match self {
             Self::Accounts => answer("list accounts", client.accounts(), Response::Accounts),
@@ -217,6 +226,10 @@ impl Request {
             Self::Flag(update) => flag(client, &update),
             Self::Move(transfer) => moved(client, &transfer),
             Self::Copy(transfer) => copied(client, &transfer),
+            Self::Labels(ids) => answer("read labels", client.read_labels(&ids), Response::Labels),
+            Self::Label(labeling) => answer("label", client.label(&labeling), |receipt| {
+                Response::Wrote(Write::Flag, receipt)
+            }),
             Self::Delete(selection) => delete(client, &selection),
             Self::BringBack(back) => bring_back(client, back),
             Self::Finish(errand) => {
@@ -288,6 +301,7 @@ fn move_found(
 
 /// Does what is left of an errand. Messages are found by `Message-ID`, so those already gone are
 /// passed over; a draft is saved, because it may have been sent already.
+#[expect(clippy::too_many_lines, reason = "one line per errand")]
 pub fn finish(client: &mut MailClient, errand: Errand) -> Result<()> {
     match errand {
         Errand::Move {
@@ -310,6 +324,7 @@ pub fn finish(client: &mut MailClient, errand: Errand) -> Result<()> {
         } => message_ids
             .iter()
             .try_for_each(|message_id| copy_missing(client, &transfer, message_id)),
+        Errand::Label(labeling) => all_done(&client.label(&labeling)?),
         // A draft saved twice is a nuisance; one never saved is lost.
         Errand::Send(draft) | Errand::Save(draft) => {
             all_done(&client.submit(&draft, Submit::SaveDraft)?)

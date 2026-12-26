@@ -1,0 +1,21 @@
+---
+source: src/ui/reader/drawer.rs
+expression: screen
+---
+  Conversation   2 of 3
+
+  Sender 1
+  Shall we launch on Friday, or wait…
+
+  ▌ Sender 2
+  Friday.
+
+  The docs are done.
+
+  Sender 3      open
+  Then let's ship.
+
+
+
+
+  j/k choose · space scroll · enter op

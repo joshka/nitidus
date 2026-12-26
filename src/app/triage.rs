@@ -24,6 +24,7 @@ impl App {
             Triage::MakeRule => self.make_rule(),
             Triage::RunRules => self.confirm_rules(),
             Triage::MoveTo => self.pick_destination(PickFor::MoveTo),
+            Triage::Label => self.ask_for_labels(),
             Triage::CopyTo => self.pick_destination(PickFor::CopyTo),
         }
     }

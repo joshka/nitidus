@@ -33,6 +33,13 @@ pub struct Opening {
     ahead: Vec<MessageRef>,
 }
 
+impl Opening {
+    /// The conversation of the message shown, each message with its mailbox.
+    pub(super) fn conversation(&self) -> &[(String, Envelope)] {
+        &self.conversation
+    }
+}
+
 impl App {
     /// Shows the selected message, or clears the reader when nothing is selected.
     pub(super) fn open_current(&mut self) {
@@ -132,17 +139,22 @@ impl App {
         if self.reader.message().is_none() {
             return;
         }
-        let messages = self.opening.conversation.clone();
-        let size = messages.len();
-        if !self.opening.whole || size < 2 {
-            self.reader.show_conversation(size, Vec::new());
-            return;
-        }
-        let turns = messages
-            .into_iter()
-            .map(|(mailbox, envelope)| self.turn(mailbox, &envelope))
-            .collect();
+        let size = self.opening.conversation.len();
+        let turns = if self.opening.whole && size > 1 {
+            self.turns()
+        } else {
+            Vec::new()
+        };
         self.reader.show_conversation(size, turns);
+        self.refresh_drawer();
+    }
+
+    /// The messages of the conversation shown, fetching those missing.
+    pub(super) fn turns(&mut self) -> Vec<Turn> {
+        let messages = self.opening.conversation.clone().into_iter();
+        messages
+            .map(|(mailbox, envelope)| self.turn(mailbox, &envelope))
+            .collect()
     }
 
     /// One message of the conversation shown, fetched when it is missing.
@@ -154,10 +166,11 @@ impl App {
         let selected = self.opening.target.as_ref() == Some(&reference);
         let message = self.boxes.message(envelope);
         if message.is_none() {
-            self.fetch(reference, envelope);
+            self.fetch(reference.clone(), envelope);
         }
         Turn {
             sender: envelope.sender().to_owned(),
+            place: reference,
             message,
             selected,
         }
@@ -229,7 +242,7 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::tests::{app, settings, settle, spec};
     use super::*;
     use crate::worker::AccountSpec;
@@ -250,6 +263,14 @@ mod tests {
         app.open_current();
         settle(&mut app);
         app
+    }
+
+    /// The app on the demo's work account, with the third of four messages of a conversation shown.
+    pub fn conversation_app() -> (tempfile::TempDir, App) {
+        let (dir, personal) = app();
+        drop(personal);
+        let app = work_app(dir.path());
+        (dir, app)
     }
 
     #[test]

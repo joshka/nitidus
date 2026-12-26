@@ -69,8 +69,11 @@ pub enum General {
     SaveView,
     /// Take back the last triage action or send.
     Undo,
-    /// Find any command by name and run it.
+    /// Find a command, mailbox, person or message by typing.
     Palette,
+
+    /// Pick a theme, trying each on as it is highlighted.
+    Theme,
 
     /// Wait for a second key saying where to go.
     Go,
@@ -172,6 +175,9 @@ pub enum Triage {
 
     /// Copy to a mailbox picked from a list.
     CopyTo,
+
+    /// Put a label on the selection, or take one off.
+    Label,
 }
 
 /// Starting a draft.
@@ -208,7 +214,8 @@ pub enum ReadAction {
     /// Save the attachments to the downloads directory.
     SaveAttachments,
 
-    /// Do what the message most likely wants: copy its code or open its page.
+    /// Do what the message most likely wants: answer its invitation, copy its code or open its
+    /// page.
     Suggested,
 
     /// Open the page that ends the subscription, after asking.
@@ -231,6 +238,9 @@ pub enum ReadAction {
 
     /// Show the whole conversation, or the message alone.
     Conversation,
+
+    /// Show the conversation beside the message.
+    Drawer,
 
     /// Wait for a second key saying which part to copy to the clipboard.
     Copy,
@@ -272,6 +282,9 @@ pub enum DraftAction {
 
     /// Take an attachment off again.
     Detach,
+
+    /// Change which address it goes out from.
+    From,
 
     /// Change who it goes to.
     To,

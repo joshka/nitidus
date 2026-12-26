@@ -53,3 +53,54 @@ pub struct FlagUpdate {
     /// Set or clear.
     pub change: FlagChange,
 }
+
+/// A label put on messages or taken off, a mailbox being a label where messages can be in several.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Labeling {
+    /// The label's mailbox, and the messages.
+    pub selection: Selection,
+
+    /// Put on or take off.
+    pub change: FlagChange,
+}
+
+impl Labeling {
+    /// What takes it back.
+    pub fn reversed(&self) -> Self {
+        Self {
+            selection: self.selection.clone(),
+            change: match self.change {
+                FlagChange::Add => FlagChange::Remove,
+                FlagChange::Remove => FlagChange::Add,
+            },
+        }
+    }
+}
+
+/// Every mailbox a message is in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Placed {
+    /// The message's id.
+    pub id: String,
+
+    /// The mailboxes' ids.
+    pub mailboxes: Vec<String>,
+}
+
+impl Placed {
+    /// Whether the message is in `mailbox`.
+    pub fn is_in(&self, mailbox: &str) -> bool {
+        self.mailboxes.iter().any(|id| id == mailbox)
+    }
+
+    /// Puts it where `labeling` does, if that is about it.
+    pub fn take_in(&mut self, labeling: &Labeling) {
+        let Selection { mailbox, ids } = &labeling.selection;
+        if ids.contains(&self.id) {
+            self.mailboxes.retain(|id| id != mailbox);
+            if labeling.change == FlagChange::Add {
+                self.mailboxes.push(mailbox.clone());
+            }
+        }
+    }
+}

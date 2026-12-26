@@ -2,7 +2,9 @@
 
 use super::leftovers::Cleared;
 use super::request::{AfterDownload, BringBack};
-use crate::mail::{Draft, EnvelopePage, Mailbox, Message, MessageRef, Reach, Receipt, Submit};
+use crate::mail::{
+    Draft, EnvelopePage, Mailbox, Message, MessageRef, Placed, Reach, Receipt, Submit,
+};
 
 /// An answer to one request.
 pub enum Response {
@@ -23,6 +25,9 @@ pub enum Response {
 
     /// A message's raw source.
     Source(MessageRef, String),
+
+    /// Which mailboxes some messages are in.
+    Labels(Vec<Placed>),
 
     /// A write on messages finished.
     Wrote(Write, Receipt),

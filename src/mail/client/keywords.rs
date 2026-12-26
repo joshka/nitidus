@@ -1,12 +1,12 @@
 //! Keywords of any name. `flag add` takes only the few every backend has, so others go through the
-//! commands of the backend itself.
+//! commands of the backend itself. So do labels, which JMAP alone has.
 
 use anyhow::{Result, bail};
 use himalaya::unified::backend::Backend;
 use himalaya::unified::capability::Resolution;
 
-use super::MailClient;
-use crate::mail::{FlagChange, Receipt, Selection};
+use super::{JmapEmails, MailClient};
+use crate::mail::{FlagChange, Labeling, Placed, Receipt, Selection};
 
 impl MailClient {
     /// Sets or clears the keyword a server calls `name`.
@@ -35,6 +35,42 @@ impl MailClient {
         let account = &self.session.account;
         let (_, name, config) = self.accounts.resolve(account.name)?;
         Ok(Resolution::of(&name, &config, account.backend).storage)
+    }
+
+    /// Every mailbox each of these messages is in, where a message can be in several.
+    pub fn read_labels(&mut self, ids: &[String]) -> Result<Vec<Placed>> {
+        self.require_labels()?;
+        let argv = ["jmap", "email", "get", "--"].into_iter();
+        let found: JmapEmails = self
+            .run(argv.chain(ids.iter().map(String::as_str)))?
+            .decode()?;
+        let placed = found.emails.into_iter().map(|email| Placed {
+            id: email.id,
+            mailboxes: email.mailbox_ids.into_keys().collect(),
+        });
+        Ok(placed.collect())
+    }
+
+    /// Puts a label on messages or takes it off. Doing it again changes nothing, and a JMAP id
+    /// stays with its message, so it needs no looking up.
+    pub fn label(&mut self, labeling: &Labeling) -> Result<Receipt> {
+        self.require_labels()?;
+        let option = match labeling.change {
+            FlagChange::Add => "--add-mailbox",
+            FlagChange::Remove => "--remove-mailbox",
+        };
+        let Selection { mailbox, ids } = &labeling.selection;
+        let argv = ["jmap", "email", "update", option, mailbox, "--"].into_iter();
+        self.run(argv.chain(ids.iter().map(String::as_str)))?;
+        Ok(Receipt::default())
+    }
+
+    /// Refuses an account whose messages are each in one mailbox.
+    fn require_labels(&self) -> Result<()> {
+        match self.storage()? {
+            Some(Backend::Jmap) => Ok(()),
+            _ => bail!("labels need a JMAP account; move or copy the message instead"),
+        }
     }
 
     /// Sets or clears a keyword over JMAP.

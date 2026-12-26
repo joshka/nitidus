@@ -136,6 +136,7 @@ impl App {
             DraftAction::Edit => self.drafting.request_edit(),
             DraftAction::Attach => self.prompt_attachment(),
             DraftAction::Detach => self.pick_detached(),
+            DraftAction::From => self.pick_sender(),
             DraftAction::To => self.ask_recipients(Header::To),
             DraftAction::Cc => self.ask_recipients(Header::Cc),
             DraftAction::Bcc => self.ask_recipients(Header::Bcc),

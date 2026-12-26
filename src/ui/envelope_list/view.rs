@@ -1,6 +1,7 @@
 //! Drawing the envelope list: a header line, then bands and rows scrolled to keep the selection in
 //! view, a sticky band, and a thin scrollbar.
 
+use itertools::Itertools as _;
 use ratatui::prelude::*;
 use ratatui::widgets::{Clear, Widget};
 
@@ -236,10 +237,18 @@ impl EnvelopeList {
         }
     }
 
-    /// The name of the mailbox `envelope` is in, on a row drawn from several.
-    fn place(&self, envelope: &Envelope) -> Option<&str> {
-        let (mailbox, _) = row_parts(&envelope.id)?;
-        self.places.get(mailbox).map(String::as_str)
+    /// The names of the mailbox `envelope` is in, on a row drawn from several, and of its labels.
+    fn place(&self, envelope: &Envelope) -> Option<String> {
+        let mailbox = row_parts(&envelope.id).and_then(|(mailbox, _)| self.places.get(mailbox));
+        let message_id = envelope.message_id.as_ref();
+        let labels = message_id.and_then(|id| self.labels.get(id)).into_iter();
+        let names: Vec<&str> = mailbox
+            .into_iter()
+            .chain(labels.flatten())
+            .map(String::as_str)
+            .unique()
+            .collect();
+        (!names.is_empty()).then(|| names.join(" "))
     }
 
     /// How the row at `index` is shown.

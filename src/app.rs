@@ -10,10 +10,14 @@ mod arrivals;
 mod compose;
 mod connection;
 mod copying;
+mod drawer;
 mod elsewhere;
 mod everywhere;
+mod finder;
 mod go;
+mod invitations;
 mod keymap;
+mod labels;
 mod mailboxes;
 mod mouse;
 mod navigation;
@@ -28,9 +32,11 @@ mod recipients;
 mod reload;
 mod responses;
 mod rules;
+mod senders;
 mod snooze;
 mod stock;
 mod sync;
+mod themes;
 mod triage;
 mod view;
 mod when;
@@ -205,8 +211,14 @@ enum Awaiting {
     /// Messages an undo is moving back.
     BringBack(BringBack),
 
+    /// Which labels these messages have.
+    Labels(Vec<String>),
+
     /// The draft of a reply typed under its message.
     QuickReply,
+
+    /// The draft of a message to this address.
+    LetterTo(String),
 
     /// A message to show.
     Read(MessageRef),

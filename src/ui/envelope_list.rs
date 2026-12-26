@@ -75,6 +75,9 @@ pub struct EnvelopeList {
 
     /// What to call each mailbox, by id, on rows drawn from several.
     pub places: HashMap<String, String>,
+
+    /// The names of the other mailboxes holding each message, by `Message-ID`.
+    pub labels: HashMap<String, Vec<String>>,
 }
 
 /// Where the selection goes when the list is shown anew.
@@ -297,6 +300,13 @@ impl EnvelopeList {
         among.cloned().collect()
     }
 
+    /// The `Message-ID`s of the messages listed.
+    pub fn message_ids(&self) -> HashSet<&str> {
+        let ids = self.envelopes.iter();
+        ids.filter_map(|envelope| envelope.message_id.as_deref())
+            .collect()
+    }
+
     /// The id of the listed envelope with this `Message-ID`.
     pub fn id_of(&self, message_id: &str) -> Option<String> {
         let mut listed = self.envelopes.iter().chain(self.bundles.hidden());
@@ -310,6 +320,15 @@ impl EnvelopeList {
         let id = self.bundles.shown_as(id.to_owned());
         if let Some(index) = self.envelopes.iter().position(|envelope| envelope.id == id) {
             self.selected = index;
+        }
+    }
+
+    /// Selects the envelope with `id` itself, unfolding the bundle it is folded in.
+    pub fn reveal(&mut self, id: &str) {
+        self.select(id);
+        if self.current().is_some_and(|current| current.id != id) {
+            self.toggle_fold();
+            self.select(id);
         }
     }
 

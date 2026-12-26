@@ -4,6 +4,8 @@ use jiff::fmt::rfc2822;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 
+use crate::mail::When;
+
 /// How recent a message must be for the list to show its weekday rather than its date.
 const WEEKDAY_WITHIN: SignedDuration = SignedDuration::from_hours(6 * 24);
 
@@ -93,6 +95,26 @@ pub fn long(raw: &str) -> String {
 /// A time to come, as said when something is put off until then.
 pub fn moment(when: Timestamp) -> String {
     local(when).strftime("%a %-d %b %H:%M").to_string()
+}
+
+/// When an event is, in local time, each day named once.
+pub fn span(when: When) -> String {
+    let day = "%a, %-d %b %Y";
+    match when {
+        When::Days(first, last) if first == last => format!("{}, all day", first.strftime(day)),
+        When::Days(first, last) => format!("{} – {}", first.strftime(day), last.strftime(day)),
+        When::Hours(start, end) => {
+            let (start, end) = (local(start), local(end));
+            let begins = start.strftime("%a, %-d %b %Y  %H:%M");
+            if start == end {
+                begins.to_string()
+            } else if start.date() == end.date() {
+                format!("{begins} – {}", end.strftime("%H:%M"))
+            } else {
+                format!("{begins} – {}", end.strftime("%a, %-d %b  %H:%M"))
+            }
+        }
+    }
 }
 
 /// `date` in the system's time zone.

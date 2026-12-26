@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::jmap_server::{JmapServer, Keeps};
-use super::{MailClient, Mailbox, Reach};
+use super::{FlagChange, Labeling, MailClient, Mailbox, Placed, Reach, Selection};
 
 /// An account with an inbox and an archive.
 fn mail(method: &str, arguments: &Value) -> Value {
@@ -14,6 +14,12 @@ fn mail(method: &str, arguments: &Value) -> Value {
             "list": [mailbox("I", "Inbox", "inbox"), mailbox("R", "Archive", "archive")],
         }),
         "Email/get" => emails(&arguments["ids"]),
+        "Email/set" => json!({
+            "accountId": "A", "oldState": "1", "newState": "2",
+            "updated": arguments["update"].as_object().map(|update| {
+                update.keys().map(|id| (id.clone(), Value::Null)).collect::<serde_json::Map<_, _>>()
+            }),
+        }),
         _ => json!({}),
     }
 }
@@ -120,4 +126,28 @@ fn a_message_is_looked_up_again_when_the_server_has_closed_that_connection() {
     let second = client.find_messages("R", &wanted, &once);
 
     assert_eq!(second.expect("a search"), first);
+}
+
+#[test]
+fn a_message_is_labeled_by_the_mailboxes_it_is_in() {
+    let server = JmapServer::start(Keeps::Open, mail);
+    let mut client = server.client();
+    let ids = vec!["moved".to_owned()];
+
+    let placed = client.read_labels(&ids).expect("its labels");
+    let labeled = client.label(&Labeling {
+        selection: Selection {
+            mailbox: "I".into(),
+            ids: ids.clone(),
+        },
+        change: FlagChange::Add,
+    });
+
+    let expected = Placed {
+        id: "moved".into(),
+        mailboxes: vec!["R".into()],
+    };
+    assert_eq!(placed, [expected]);
+    labeled.expect("labeled");
+    assert_eq!(server.called("Email/set"), 1);
 }

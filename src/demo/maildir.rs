@@ -4,10 +4,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use jiff::{SignedDuration, ZonedDateTime};
+use jiff::civil::{Date, DateTime, Weekday};
+use jiff::{SignedDuration, ToSpan as _, ZonedDateTime};
 
 use super::ME;
-use super::messages::{Account, FILLER_BODY, FILLER_COUNT, FILLER_SENDERS, Fake, MESSAGES};
+use super::messages::{Account, Event, FILLER_BODY, FILLER_COUNT, FILLER_SENDERS, Fake, MESSAGES};
 
 /// The folders every account has; `""` is the inbox.
 const FOLDERS: [&str; 6] = ["", "Archive", "Drafts", "Sent", "Spam", "Trash"];
@@ -144,7 +145,7 @@ fn write_letter(root: &Path, letter: &Letter<'_>, now: &ZonedDateTime) -> Result
 /// The RFC 5322 source of a letter.
 fn render(letter: &Letter<'_>, now: &ZonedDateTime) -> String {
     let mut raw = headers(letter, now);
-    raw.push_str(&body(letter.fake));
+    raw.push_str(&body(letter.fake, now));
     raw
 }
 
@@ -195,11 +196,18 @@ fn recipient(fake: &Fake) -> (&'static str, &'static str) {
     }
 }
 
-/// The content headers and body, multipart when the message has an attachment.
-fn body(fake: &Fake) -> String {
+/// The content headers and body, multipart when the message has an attachment or an event.
+fn body(fake: &Fake, now: &ZonedDateTime) -> String {
     let text = fake.body.replace('\n', "\r\n");
     let content_type = if fake.html { "text/html" } else { "text/plain" };
     let part = format!("Content-Type: {content_type}; charset=utf-8\r\n\r\n{text}\r\n");
+    if let Some(event) = &fake.event {
+        let calendar = calendar(event, recipient(fake), now);
+        return format!(
+            "Content-Type: multipart/alternative; boundary=\"b\"\r\n\r\n--b\r\n{part}--b\r\n\
+             Content-Type: text/calendar; charset=utf-8; method=REQUEST\r\n\r\n{calendar}--b--\r\n"
+        );
+    }
     match fake.attachment {
         None => part,
         Some(name) => format!(
@@ -209,6 +217,39 @@ fn body(fake: &Fake) -> String {
              Content-Transfer-Encoding: base64\r\n\r\n{PDF}\r\n--b--\r\n"
         ),
     }
+}
+
+/// The calendar part inviting `to` to `event`.
+fn calendar(event: &Event, to: (&str, &str), now: &ZonedDateTime) -> String {
+    let start = friday(now).at(event.hour, 0, 0, 0);
+    let time = |time: DateTime| time.strftime("%Y%m%dT%H%M%S").to_string();
+    let lines = [
+        "BEGIN:VCALENDAR".to_owned(),
+        "VERSION:2.0".to_owned(),
+        "PRODID:-//nitidus//demo//EN".to_owned(),
+        "METHOD:REQUEST".to_owned(),
+        "BEGIN:VEVENT".to_owned(),
+        "UID:demo-event@nitidus.test".to_owned(),
+        "DTSTAMP:20200101T000000Z".to_owned(),
+        format!("DTSTART:{}", time(start)),
+        format!("DTEND:{}", time(start + 1.hour())),
+        format!("SUMMARY:{}", event.title),
+        format!("LOCATION:{}", event.place),
+        format!(
+            "ORGANIZER;CN={}:mailto:{}",
+            event.organizer.0, event.organizer.1
+        ),
+        format!("ATTENDEE;CN={};RSVP=TRUE:mailto:{}", to.0, to.1),
+        "END:VEVENT".to_owned(),
+        "END:VCALENDAR\r\n".to_owned(),
+    ];
+    lines.join("\r\n")
+}
+
+/// The Friday to come, or today when it is one.
+fn friday(now: &ZonedDateTime) -> Date {
+    let days = i64::from(now.weekday().until(Weekday::Friday));
+    now.date() + days.days()
 }
 
 #[cfg(test)]
@@ -265,7 +306,9 @@ mod tests {
             ..Fake::DEFAULT
         };
 
-        let body = body(&fake);
+        let now = ZonedDateTime::now();
+
+        let body = body(&fake, &now);
 
         assert!(
             body.starts_with("Content-Type: multipart/mixed")

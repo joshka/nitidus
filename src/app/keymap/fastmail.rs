@@ -42,6 +42,7 @@ pub const MESSAGE: &[Binding] = &[
         Action::Triage(Triage::Delete),
     ),
     bind(&[ch('m'), ch('v')], Action::Triage(Triage::MoveTo)),
+    bind(&[ch('l')], Action::Triage(Triage::Label)),
     bind(&[ch('s')], Action::Triage(Triage::ToggleFlag)),
     bind(&[ch('I')], Action::Triage(Triage::MarkRead)),
     bind(&[ch('U')], Action::Triage(Triage::MarkUnread)),

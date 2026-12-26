@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::{
-    ComposeKind, Draft, Envelope, FlagChange, Keyword, MailClient, MessageRef, PageQuery,
+    Answer, ComposeKind, Draft, Envelope, FlagChange, Keyword, MailClient, MessageRef, PageQuery,
     ReplyScope, Selection, Submit, Transfer,
 };
 use crate::demo::{self, Store};
@@ -344,4 +344,31 @@ fn a_search_filters_by_sender() {
         .map(Envelope::subject_or_placeholder)
         .collect();
     assert_eq!(subjects, ["Notes on the engine's loop construct"]);
+}
+
+#[test]
+fn an_answer_to_an_invitation_goes_out_as_a_calendar_reply() {
+    let (_dir, mut client) = demo_client();
+    let subject = "Invitation: Design review @ Fri 10:00";
+    let source = reference(&mut client, "INBOX", subject);
+    let invitation = client.read_message(&source).expect("the invitation");
+    let draft = Draft::answering(&invitation, source, Answer::Yes).expect("an answer");
+
+    client.submit(&draft, Submit::Send).expect("a send");
+
+    let sent = reference(&mut client, "Sent", "Accepted: Design review");
+    let raw = client.read_source(&sent).expect("its source");
+    let raw = String::from_utf8_lossy(&raw);
+    assert!(
+        raw.contains("Content-Type: text/calendar; method=REPLY"),
+        "{raw}"
+    );
+    let answer = client.read_message(&sent).expect("the answer");
+    let calendar = answer.calendar.as_deref().unwrap_or_default();
+    assert!(
+        calendar.contains("ATTENDEE;PARTSTAT=ACCEPTED:mailto:rae@nitidus.test"),
+        "{calendar}"
+    );
+    let parent = find(&mut client, "INBOX", subject).expect("the invitation");
+    assert!(parent.has(Keyword::Answered));
 }

@@ -5,15 +5,17 @@ use std::path::PathBuf;
 use jiff::Timestamp;
 use ratatui::crossterm::event::KeyEvent;
 
-use super::action::Action;
+use super::App;
+use super::finder::Found;
 use super::quick_reply::QuickReply;
 use super::recipients::Header;
 use super::rules::MakingRule;
 use super::when::{Choice, Waits};
-use super::{App, keymap};
-use crate::mail::Selection;
+use crate::cli::ThemeChoice;
+use crate::mail::{Placed, Selection};
 use crate::model::{Query, Rule};
 use crate::ui::overlay::{Confirm, Outcome, Picker, Prompt, Recipients};
+use crate::ui::reader::Drawer;
 use crate::worker::AfterDownload;
 
 /// A floating panel.
@@ -24,17 +26,26 @@ pub enum Overlay {
     /// A list to pick from.
     Picker(Picker<String>, PickFor),
 
-    /// Every command, by name.
-    Palette(Picker<Action>),
+    /// Commands, places, people and searches, by name.
+    Finder(Picker<Found>),
 
     /// Where a second key goes, after `g`.
     Go,
 
+    /// The palettes, the highlighted one shown on the screen itself.
+    Theme(Picker<ThemeChoice>),
+
     /// Which part of the message to copy, after `Y`.
     Copy,
 
+    /// What to answer an invitation.
+    Answer,
+
     /// Groups of messages to mark, by id.
     Similar(Picker<Vec<String>>),
+
+    /// Mailboxes to label the selection with, and where its messages are.
+    Labels(Picker<String>, Vec<Placed>),
 
     /// Attachments to open or save, by id; `None` for all.
     Attachment(Picker<Option<String>>, AfterDownload),
@@ -48,8 +59,14 @@ pub enum Overlay {
     /// The addresses of a draft's header, being typed.
     Recipients(Recipients, Header),
 
+    /// The addresses a draft can go out from.
+    Sender(Picker<String>),
+
     /// A reply typed under its message.
     QuickReply(Box<QuickReply>),
+
+    /// The conversation, beside the message it belongs to.
+    Conversation(Drawer),
 
     /// An attachment to take off the draft.
     Detach(Picker<PathBuf>),
@@ -65,10 +82,15 @@ pub enum Overlay {
 }
 
 impl Overlay {
-    /// Whether the screen behind fades. Not while the message under a quick reply is being read,
-    /// nor for the hints between two keys, where it would flash.
+    /// Whether the screen behind fades. Not while the message a quick reply or the
+    /// conversation is beside is being read, nor while
+    /// a theme is tried on it, nor for the hints between two keys, where it would
+    /// flash.
     pub(super) const fn dims_the_screen(&self) -> bool {
-        !matches!(self, Self::QuickReply(_) | Self::Go | Self::Copy)
+        !matches!(
+            self,
+            Self::QuickReply(_) | Self::Conversation(_) | Self::Theme(_) | Self::Go | Self::Copy
+        )
     }
 }
 
@@ -145,15 +167,20 @@ impl App {
         match overlay {
             Overlay::Help => {}
             Overlay::Picker(picker, purpose) => self.on_picker_key(picker, purpose, key),
-            Overlay::Palette(picker) => self.on_palette_key(picker, key),
+            Overlay::Finder(picker) => self.on_finder_key(picker, key),
+            Overlay::Theme(picker) => self.on_theme_key(picker, key),
             Overlay::Go => self.on_go_key(key),
             Overlay::Copy => self.on_copy_key(key),
+            Overlay::Answer => self.on_answer_key(key),
+            Overlay::Labels(picker, placed) => self.on_label_key(picker, placed, key),
             Overlay::Similar(picker) => self.on_similar_key(picker, key),
             Overlay::Attachment(picker, then) => self.on_attachment_key(picker, then, key),
             Overlay::Rule(making) => self.on_rule_key(making, key),
             Overlay::Scheduled(picker) => self.on_scheduled_key(picker, key),
             Overlay::Recipients(field, header) => self.on_recipients_key(field, header, key),
+            Overlay::Sender(picker) => self.on_sender_key(picker, key),
             Overlay::QuickReply(reply) => self.on_quick_reply_key(reply, key),
+            Overlay::Conversation(drawer) => self.on_drawer_key(drawer, key),
             Overlay::Detach(picker) => self.on_detach_key(picker, key),
             Overlay::When(picker, waits) => self.on_when_key(picker, waits, key),
             Overlay::Prompt(prompt, purpose) => self.on_prompt_key(prompt, purpose, key),
@@ -167,21 +194,6 @@ impl App {
             Outcome::Open => self.overlay = Some(Overlay::Picker(picker, purpose)),
             Outcome::Cancelled => {}
             Outcome::Done(choice) => self.picked(purpose, &choice),
-        }
-    }
-
-    /// Shows every command, to find by typing.
-    pub(super) fn open_palette(&mut self) {
-        let picker = Picker::new("Run a command", keymap::commands());
-        self.overlay = Some(Overlay::Palette(picker));
-    }
-
-    /// A key for the command palette, which runs the chosen command.
-    fn on_palette_key(&mut self, mut picker: Picker<Action>, key: KeyEvent) {
-        match picker.handle(key) {
-            Outcome::Open => self.overlay = Some(Overlay::Palette(picker)),
-            Outcome::Cancelled => {}
-            Outcome::Done(action) => self.perform(action),
         }
     }
 

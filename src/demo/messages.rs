@@ -35,8 +35,26 @@ pub struct Fake {
     /// The name of a PDF attached to it.
     pub attachment: Option<&'static str>,
 
+    /// The event it invites to.
+    pub event: Option<Event>,
+
     /// The body.
     pub body: &'static str,
+}
+
+/// An event of an hour on the Friday to come.
+pub struct Event {
+    /// What it is called.
+    pub title: &'static str,
+
+    /// Where it is.
+    pub place: &'static str,
+
+    /// The hour it begins.
+    pub hour: i8,
+
+    /// Who holds it.
+    pub organizer: (&'static str, &'static str),
 }
 
 /// The demo's accounts.
@@ -63,6 +81,7 @@ impl Fake {
         html: false,
         unsubscribe: None,
         attachment: None,
+        event: None,
         body: "",
     };
 }
@@ -123,6 +142,12 @@ pub const MESSAGES: &[Fake] = &[
         subject: "Invitation: Design review @ Fri 10:00",
         hours_ago: 33,
         flags: "S",
+        event: Some(Event {
+            title: "Design review",
+            place: "Room 4 / video",
+            hour: 10,
+            organizer: ("Grace Hopper", "grace@cobol.test"),
+        }),
         body: "You have been invited to: Design review\nWhen: Friday 10:00 - 11:00\nWhere: Room 4 / video\n\nAgenda:\n  1. Sidebar density\n  2. Reader typography\n  3. Keybinding audit",
         ..Fake::DEFAULT
     },

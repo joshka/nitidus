@@ -44,3 +44,18 @@ pub fn mailbox(name: &str, role: Option<&str>) -> Mailbox {
     serde_json::from_value(json!({ "id": name, "name": name, "role": role }))
         .expect("a fixture mailbox")
 }
+
+/// A calendar sent for `method` holding Grace's event for Rae and Bo, with the lines `placed`
+/// saying when it is.
+pub fn calendar(method: &str, placed: &str) -> String {
+    format!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//EN\r\nMETHOD:{method}\r\n\
+         BEGIN:VEVENT\r\nUID:review@x.test\r\nDTSTAMP:20200601T000000Z\r\nSEQUENCE:2\r\n\
+         {placed}SUMMARY:Design review\\, part 2\r\nLOCATION:Room 4\r\n\
+         ORGANIZER;CN=Grace Hopper:mailto:grace@x.test\r\n\
+         ATTENDEE;CN=Rae;RSVP=TRUE:mailto:rae@x.test\r\n\
+         ATTENDEE;CN=Bo:mailto:bo@x.test\r\n\
+         BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\n\
+         END:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+}

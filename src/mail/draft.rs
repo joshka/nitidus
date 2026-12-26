@@ -19,6 +19,10 @@ pub use self::file::split_addresses;
 pub use self::thread::Thread;
 use super::envelope::Address;
 use super::selection::MessageRef;
+use super::{Answer, Invitation, Message, Rsvp};
+
+/// The file name an answer to an invitation is attached under.
+pub const ANSWER_FILE: &str = "invite.ics";
 
 /// Words that speak of an attachment.
 const ATTACHED: [&str; 5] = [
@@ -159,6 +163,10 @@ pub struct Draft {
     /// The conversation it belongs to, `None` when it starts one.
     #[serde(default)]
     pub thread: Option<Thread>,
+
+    /// The answer to an invitation it carries.
+    #[serde(default)]
+    pub rsvp: Option<Rsvp>,
 }
 
 impl Draft {
@@ -181,7 +189,34 @@ impl Draft {
             attach: template.files,
             carried,
             thread: template.thread,
+            rsvp: None,
         }
+    }
+
+    /// The message giving `answer` to the invitation in `message`, which is `source`; `None` when
+    /// it holds none that can be answered.
+    pub fn answering(message: &Message, source: MessageRef, answer: Answer) -> Option<Self> {
+        let event = message.invitation().filter(Invitation::can_be_answered)?;
+        let host = event.organizer?;
+        let scope = ReplyScope::Sender;
+        let kind = ComposeKind::Reply { source, scope };
+        let template = Template {
+            to: vec![host],
+            subject: Some(format!("{}: {}", answer.said(), event.title)),
+            body: format!("{}: {}\n", answer.said(), event.title),
+            thread: Thread::answering(&message.headers),
+            ..Template::default()
+        };
+        let sent_to = message.headers.to.iter().chain(&message.headers.cc);
+        let rsvp = Rsvp {
+            invitation: message.calendar.clone()?,
+            answer,
+            sent_to: sent_to.map(|address| address.email.clone()).collect(),
+        };
+        Some(Self {
+            rsvp: Some(rsvp),
+            ..Self::from_template(kind, template)
+        })
     }
 
     /// Puts `words` before the signature and quote the draft starts with.
@@ -214,13 +249,15 @@ impl Draft {
         self.attach.retain(|attached| attached != path);
     }
 
-    /// Every attachment's file name: those carried from the source, then those added.
+    /// Every attachment's file name: those carried from the source, those added, then the answer to
+    /// an invitation.
     pub fn attachment_names(&self) -> impl Iterator<Item = String> + '_ {
         let added = self.attach.iter().map(|path| {
             path.file_name()
                 .map_or_default(|name| name.to_string_lossy().into_owned())
         });
-        self.carried.iter().cloned().chain(added)
+        let answer = self.rsvp.iter().map(|_| ANSWER_FILE.to_owned());
+        self.carried.iter().cloned().chain(added).chain(answer)
     }
 }
 

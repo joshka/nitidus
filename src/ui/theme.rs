@@ -4,9 +4,13 @@
 //! stay at 4.5:1 or more on every surface they are drawn on, and `faint`
 //! (labels, read dates, signatures) at 3:1 or more, never on `selected`.
 
+mod palettes;
+
 use std::cell::Cell;
 
 use ratatui::style::{Color, Style};
+
+pub use self::palettes::{CATPPUCCIN, GRUVBOX, LATTE, NORD};
 
 /// A palette, named by role.
 #[derive(Clone, Copy, Debug)]
@@ -203,15 +207,19 @@ mod tests {
         failed
     }
 
+    /// Every palette there is.
+    const ALL: [Theme; 6] = [DARK, LIGHT, CATPPUCCIN, LATTE, GRUVBOX, NORD];
+
     #[test]
-    fn both_palettes_keep_text_readable() {
-        assert_eq!(contrast_failures(DARK), Vec::<String>::new());
-        assert_eq!(contrast_failures(LIGHT), Vec::<String>::new());
+    fn every_palette_keeps_text_readable() {
+        for t in ALL {
+            assert_eq!(contrast_failures(t), Vec::<String>::new());
+        }
     }
 
     #[test]
     fn the_reader_stands_apart_from_the_list() {
-        for t in [DARK, LIGHT] {
+        for t in ALL {
             let ratios = [ratio(t.reader, t.bg), ratio(t.chip, t.bg)];
             assert!(ratios.iter().all(|&found| found >= PANES), "{ratios:?}");
         }

@@ -1129,6 +1129,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ical-rs"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "87c99e9e61b28da43ab66a0c676ba4678b3060cd4ba6690e6295f5e0085b6496"
+dependencies = [
+ "jiff",
+ "jiff-tzdb",
+ "memchr",
+]
+
+[[package]]
 name = "ident_case"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1807,6 +1818,7 @@ dependencies = [
  "clap",
  "himalaya",
  "html2text",
+ "ical-rs",
  "indoc",
  "insta",
  "io-pimdir",

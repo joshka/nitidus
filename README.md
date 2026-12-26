@@ -50,8 +50,11 @@ nitidus demo             # a fake Maildir account, no login needed
 - Notifications folded: conversations and runs of automated mail share a row (`b`), and subjects
   from GitHub and CI are tidied into a repository, a result and a number (`t`).
 - Reading: plain text and HTML with its headings, lists, bold and links, quoted text set off, the
-  whole conversation with your replies from Sent (`E`), find in a message (`ctrl-f`), attachments to
-  open or save, a link picker, and the code or page a message is about on one key (`.`).
+  whole conversation with your replies from Sent (`E`) or beside the message (`ctrl-e`), find in a
+  message (`ctrl-f`), attachments to open or save, a link picker, and the code or page a message is
+  about on one key (`.`).
+- Invitations: when, where and who is hosting, in your own time zone; `.` then `y`, `m` or `n` tells
+  the host whether you are coming.
 - Triage: read, flag, archive, delete (to the trash; asks first inside it), report spam or take the
   report back (`!`), move or copy through a mailbox picker, all on one message, on marked ones, or
   on every message like this one (`*`).
@@ -66,9 +69,12 @@ nitidus demo             # a fake Maildir account, no login needed
 - Writing: a quick reply typed under the message (`Q`), or compose, reply, reply all, forward and
   reopen drafts in `$EDITOR`, with recipients completed from the people you write to. Then review,
   attach files, and send, send later or save. Sending goes through Himalaya (SMTP, JMAP, Gmail,
-  Graph). A draft being written survives a crash.
-- Every command by name (`:`), and the mouse for clicking and scrolling.
-- Themes: dark and light (`--theme`), with text contrast checked by a test.
+  Graph). A reply goes out from whichever of your addresses it was written to, and `f` on the review
+  screen picks another. A draft being written survives a crash.
+- One box (`ctrl-k` or `:`) for any command, mailbox, view, person to write to or hear from, or
+  search, and the mouse for clicking and scrolling.
+- Themes: dark, light and four after well-known palettes, tried on as you pick (`P`), all with text
+  contrast checked by a test.
 
 ## Keys
 
@@ -76,10 +82,11 @@ nitidus demo             # a fake Maildir account, no login needed
 | --------------------------------- | ----------------------------------------------------------------------- |
 | `j` `k` `home` `G`, `tab` `h` `l` | move, switch pane                                                       |
 | `g` then a key                    | go to a mailbox or view; `gg` is the top                                |
-| `:`                               | find any command by name                                                |
+| `ctrl-k` or `:`                   | find any command, mailbox, person or message by typing                  |
 | `enter`, `esc`                    | open, back / clear marks / clear search                                 |
 | `s` `f`, `I` `N`                  | toggle read / flag, mark read / unread                                  |
 | `a` `d` `m` `y`                   | archive, delete, move to…, copy to…                                     |
+| `+`                               | add or take off a label (JMAP accounts, where labels are mailboxes)     |
 | `!`                               | report spam; in the spam mailbox, not spam                              |
 | `u`                               | undo                                                                    |
 | `w`                               | hide until later                                                        |
@@ -88,9 +95,9 @@ nitidus demo             # a fake Maildir account, no login needed
 | `c`, `r` `R`, `F`, `e`            | compose, reply / reply all, forward, edit a draft                       |
 | `Q`                               | quick reply: `ctrl-s` sends, `ctrl-o` opens the editor, `esc` reviews   |
 | `O`                               | drafts waiting to be sent                                               |
-| `E`, `ctrl-f`                     | the whole conversation, find in the message                             |
+| `E`, `ctrl-e`, `ctrl-f`           | the whole conversation, the same at the side, find in the message       |
 | `J` `K`, `ctrl-d` `ctrl-u`        | scroll the message from the list, by lines or pages                     |
-| `.`, `U`                          | copy the code or open the page a message is about, unsubscribe          |
+| `.`, `U`                          | answer an invitation, copy a code or open a page; unsubscribe           |
 | `Y`, then `t` `s` `f` `l` `i`     | copy the text, subject, sender, a link or the message id                |
 | `o` `S`                           | open / save attachments                                                 |
 | `L` `1`–`9` `B` `H`               | links, open one by number, open HTML in a browser, message source       |
@@ -101,13 +108,13 @@ nitidus demo             # a fake Maildir account, no login needed
 | `\|`                              | hide the sidebar except while it is in use                              |
 | `=`                               | wrap messages to the reading width, or to the whole pane                |
 | `n` `R` `D` (mailbox pane)        | new, rename, delete mailbox                                             |
-| `A`, `?`, `q`                     | switch account, help, quit                                              |
+| `A`, `P`, `?`, `q`                | switch account, pick a theme, help, quit                                |
 
 With `key-style = "fastmail"` in the settings, keys that mean something in Fastmail's web app do the
-same here: `y` archives, `d` or `#` deletes, `m` or `v` moves, `s` flags, `b` hides until later, `I`
-and `U` mark read and unread, `a` replies to all, `f` forwards, `z` undoes, `u` refreshes or leaves
-the message, `o` opens, and `j` and `k` in a message go to the next and previous one. The rest stay
-as above, and a command whose key was taken has another; `?` shows them all.
+same here: `y` archives, `d` or `#` deletes, `m` or `v` moves, `l` labels, `s` flags, `b` hides
+until later, `I` and `U` mark read and unread, `a` replies to all, `f` forwards, `z` undoes, `u`
+refreshes or leaves the message, `o` opens, and `j` and `k` in a message go to the next and previous
+one. The rest stay as above, and a command whose key was taken has another; `?` shows them all.
 
 The composer opens your `$VISUAL` / `$EDITOR` on a plain file: headers (`To:`, `Cc:`, `Bcc:`,
 `Subject:`, and `Attach:` lines naming files), a blank line, then the body. Back in nitidus you
@@ -151,7 +158,7 @@ left out. Changes, also to accounts, apply as soon as the file is saved. These a
 with examples for the parts that start empty:
 
 ```toml
-theme = "auto"            # auto, dark or light
+theme = "auto"            # or dark, light, catppuccin, catppuccin-latte, gruvbox, nord; `P` sets it
 key-style = "nitidus"     # or fastmail
 mouse = "on"              # off leaves clicks and text selection to the terminal
 
@@ -177,6 +184,9 @@ keep = 100                # newest messages of each mailbox fetched to read offl
 [notify]
 new-mail = true           # only while another window is in front
 # command = "terminal-notifier"   # run with a title and a text, instead of asking the terminal
+
+[senders]                 # more addresses to send from, by account
+fastmail = ["you@example.org", "The Shop <shop@example.org>"]
 
 [keys]                    # any command, by its name in the `:` list with dashes for spaces
 archive = "e"

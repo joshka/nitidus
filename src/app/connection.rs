@@ -23,6 +23,7 @@ impl App {
             }
             Response::Counts(_)
             | Response::Envelopes(_)
+            | Response::Labels(_)
             | Response::Message(_)
             | Response::Source(..)
             | Response::Wrote(..)

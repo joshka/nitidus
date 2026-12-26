@@ -160,6 +160,12 @@ impl Sidebar {
         self.unread.insert(mailbox, unread);
     }
 
+    /// What to call the mailbox with this id.
+    pub fn label_of(&self, id: &str) -> String {
+        let mailbox = self.mailboxes.iter().find(|mailbox| mailbox.id == id);
+        mailbox.map_or(id, Mailbox::label).to_owned()
+    }
+
     /// The id of the mailbox called `name`, whatever the case.
     pub fn id_of(&self, name: &str) -> Option<String> {
         let called = |mailbox: &&Mailbox| {

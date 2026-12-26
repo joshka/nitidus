@@ -66,7 +66,7 @@ pub struct DemoArgs {
 }
 
 /// The theme the user asked for.
-#[derive(Clone, Copy, Debug, Deserialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum ThemeChoice {
     /// Light when `$COLORFGBG` says the terminal is light, dark otherwise.
@@ -77,6 +77,18 @@ pub enum ThemeChoice {
 
     /// The light palette.
     Light,
+
+    /// Soft pastels on blue-grey.
+    Catppuccin,
+
+    /// The same family, light.
+    CatppuccinLatte,
+
+    /// Warm and earthy.
+    Gruvbox,
+
+    /// Cool and muted.
+    Nord,
 }
 
 impl ThemeChoice {
@@ -86,7 +98,31 @@ impl ThemeChoice {
             Self::Light => theme::LIGHT,
             Self::Auto if terminal_is_light() => theme::LIGHT,
             Self::Dark | Self::Auto => theme::DARK,
+            Self::Catppuccin => theme::CATPPUCCIN,
+            Self::CatppuccinLatte => theme::LATTE,
+            Self::Gruvbox => theme::GRUVBOX,
+            Self::Nord => theme::NORD,
         }
+    }
+
+    /// The name the command line and the settings know it by.
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .map_or_default(|value| value.get_name().to_owned())
+    }
+
+    /// Its name and what it looks like, to pick it by.
+    pub fn label(self) -> String {
+        let help = match self {
+            Self::Auto => "follows the terminal",
+            Self::Dark => "nitidus's own",
+            Self::Light => "nitidus's own, light",
+            Self::Catppuccin => "soft pastels",
+            Self::CatppuccinLatte => "soft pastels, light",
+            Self::Gruvbox => "warm and earthy",
+            Self::Nord => "cool and muted",
+        };
+        format!("{:<18}{help}", self.name())
     }
 }
 

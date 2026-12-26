@@ -26,6 +26,9 @@ pub struct Picker<T> {
     /// Each choice's label and value.
     items: Vec<(String, T)>,
 
+    /// Choices made for what is typed, shown below those the filter keeps.
+    offered: Vec<(String, T)>,
+
     /// The filter typed so far.
     filter: String,
 
@@ -39,6 +42,7 @@ impl<T: Clone> Picker<T> {
         Self {
             title: title.into(),
             items,
+            offered: Vec::new(),
             filter: String::new(),
             selected: 0,
         }
@@ -70,11 +74,29 @@ impl<T: Clone> Picker<T> {
                 let label = label.to_lowercase();
                 words.iter().all(|word| label.contains(word))
             })
+            .chain(&self.offered)
             .collect()
     }
 
+    /// This picker with its first item that is `wanted` highlighted.
+    pub fn starting_at(mut self, wanted: impl Fn(&T) -> bool) -> Self {
+        let found = self.items.iter().position(|(_, value)| wanted(value));
+        self.selected = found.unwrap_or_default();
+        self
+    }
+
+    /// The filter typed so far.
+    pub fn typed(&self) -> &str {
+        self.filter.trim()
+    }
+
+    /// Offers `items` for what is typed, below those the filter keeps.
+    pub fn offer(&mut self, items: Vec<(String, T)>) {
+        self.offered = items;
+    }
+
     /// The highlighted choice's value.
-    fn chosen(&self) -> Option<T> {
+    pub fn chosen(&self) -> Option<T> {
         self.visible()
             .get(self.selected)
             .map(|(_, value)| value.clone())

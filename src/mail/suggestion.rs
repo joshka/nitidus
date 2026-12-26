@@ -6,6 +6,9 @@ use super::Message;
 /// Something the message invites.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Suggestion {
+    /// Say whether to come to an event.
+    Answer,
+
     /// Copy a sign-in code.
     CopyCode(String),
 
@@ -36,6 +39,7 @@ impl Suggestion {
     /// What the chip in the header card and the picker say.
     pub fn label(&self) -> String {
         match self {
+            Self::Answer => "Answer: yes, maybe or no".to_owned(),
             Self::CopyCode(code) => format!("Copy code {code}"),
             Self::Open { what, .. } => format!("Open {what}"),
             Self::Unsubscribe(_) => "Unsubscribe".to_owned(),
@@ -46,7 +50,13 @@ impl Suggestion {
 /// What `message` invites, most likely first.
 pub fn suggestions(message: &Message) -> Vec<Suggestion> {
     let text = message.body(WIDTH);
-    let mut found: Vec<Suggestion> = code(&text).map(Suggestion::CopyCode).into_iter().collect();
+    let invitation = message.invitation();
+    let answerable = invitation.is_some_and(|event| event.can_be_answered());
+    let mut found: Vec<Suggestion> = answerable
+        .then_some(Suggestion::Answer)
+        .into_iter()
+        .collect();
+    found.extend(code(&text).map(Suggestion::CopyCode));
     let links = message.links();
     let in_body = links.iter().find(|link| leaves_list(link));
     let unsubscribe = message.unsubscribe_link().or_else(|| in_body.cloned());

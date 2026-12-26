@@ -2,6 +2,8 @@
 
 mod body;
 mod conversation;
+mod drawer;
+mod event;
 mod find;
 mod links;
 mod page;
@@ -13,12 +15,15 @@ use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use self::body::{body_lines, reflow};
 pub use self::conversation::Turn;
+pub use self::drawer::Drawer;
 use self::find::Find;
 use super::card::{Card, Field, Tone};
 use super::layout::{Placeholder, at_most_wide, below};
 use super::movement::{Movement, Navigate};
 use super::{dates, theme};
-use crate::mail::{Address, Headers, Message, Run, Suggestion, html_lines, suggestions};
+use crate::mail::{
+    Address, Headers, Invitation, Message, Run, Suggestion, html_lines, suggestions,
+};
 
 /// Lines a page key scrolls.
 const PAGE: u16 = 15;
@@ -37,6 +42,9 @@ pub struct Reader {
 
     /// What the message invites.
     suggestions: Vec<Suggestion>,
+
+    /// The event it is about.
+    invitation: Option<Invitation>,
 
     /// The message's HTML laid out, and the width it was laid out for.
     page: Option<(u16, Vec<Vec<Run>>)>,
@@ -78,7 +86,7 @@ pub struct Reader {
 /// The keys the header card's chips show.
 #[derive(Clone, Debug)]
 pub struct ChipKeys {
-    /// Copies the code or opens the page.
+    /// Answers the invitation, copies the code or opens the page.
     pub suggested: String,
 
     /// Ends the subscription.
@@ -146,6 +154,7 @@ impl Reader {
     pub fn show(&mut self, message: Message) {
         self.links = message.links();
         self.suggestions = suggestions(&message);
+        self.invitation = message.invitation();
         self.page = None;
         self.message = Some(message);
         self.loading = false;
@@ -276,6 +285,8 @@ impl Reader {
             dense: self.dense,
             ..card(message, actions(&self.suggestions, &self.keys))
         };
+        let event = self.invitation.as_ref();
+        card.fields.extend(event.map_or_default(event::fields));
         if self.conversation > 1 {
             let label = if self.turns.is_empty() {
                 format!("All {}", self.conversation)
@@ -346,7 +357,9 @@ fn card(message: &Message, actions: Vec<(String, String)>) -> Card<'static> {
 fn actions(suggestions: &[Suggestion], keys: &ChipKeys) -> Vec<(String, String)> {
     let key = |suggestion: &Suggestion| match suggestion {
         Suggestion::Unsubscribe(_) => keys.unsubscribe.clone(),
-        Suggestion::CopyCode(_) | Suggestion::Open { .. } => keys.suggested.clone(),
+        Suggestion::Answer | Suggestion::CopyCode(_) | Suggestion::Open { .. } => {
+            keys.suggested.clone()
+        }
     };
     let mut actions: Vec<(String, String)> = suggestions
         .iter()

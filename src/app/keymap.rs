@@ -111,7 +111,8 @@ const GLOBAL: &[Binding] = &[
     bind(&[ch('t')], Action::General(General::ToggleSubjects)),
     bind(&[ch('v')], Action::General(General::SaveView)),
     bind(&[ch('u')], Action::General(General::Undo)),
-    bind(&[ch(':')], Action::General(General::Palette)),
+    bind(&[ch(':'), ctrl('k')], Action::General(General::Palette)),
+    bind(&[ch('P')], Action::General(General::Theme)),
     bind(&[ch('g')], Action::General(General::Go)),
     bind(&[ch('i')], Action::General(General::ToggleFocus)),
     bind(&[ch('b')], Action::General(General::ToggleBundles)),
@@ -190,6 +191,7 @@ const MESSAGE: &[Binding] = &[
     bind(&[ch('X')], Action::Triage(Triage::RunRules)),
     bind(&[ch('m')], Action::Triage(Triage::MoveTo)),
     bind(&[ch('y')], Action::Triage(Triage::CopyTo)),
+    bind(&[ch('+')], Action::Triage(Triage::Label)),
     bind(&[ch('r')], Action::Compose(ComposeAction::Reply)),
     bind(&[ch('R')], Action::Compose(ComposeAction::ReplyAll)),
     bind(&[ch('Q')], Action::Compose(ComposeAction::QuickReply)),
@@ -213,6 +215,7 @@ const MESSAGE: &[Binding] = &[
     bind(&[ch('H')], Action::Read(ReadAction::Source)),
     bind(&[ctrl('f')], Action::Read(ReadAction::Find)),
     bind(&[ch('E')], Action::Read(ReadAction::Conversation)),
+    bind(&[ctrl('e')], Action::Read(ReadAction::Drawer)),
     bind(&[ch('Y')], Action::Read(ReadAction::Copy)),
     bind(&[ch('J')], Action::Read(ReadAction::Scroll(Movement::Down))),
     bind(&[ch('K')], Action::Read(ReadAction::Scroll(Movement::Up))),
@@ -237,6 +240,7 @@ const DRAFT: &[Binding] = &[
     ),
     bind(&[ch('a')], Action::Draft(DraftAction::Attach)),
     bind(&[ch('A')], Action::Draft(DraftAction::Detach)),
+    bind(&[ch('f')], Action::Draft(DraftAction::From)),
     bind(&[ch('t')], Action::Draft(DraftAction::To)),
     bind(&[ch('c')], Action::Draft(DraftAction::Cc)),
     bind(&[ch('b')], Action::Draft(DraftAction::Bcc)),
@@ -351,6 +355,7 @@ const DRAFT_HINTS: &[Hint] = &[
     (&[Action::Draft(DraftAction::Send)], "send"),
     (&[Action::Draft(DraftAction::SendLater)], "send later"),
     (&[Action::Draft(DraftAction::Edit)], "edit"),
+    (&[Action::Draft(DraftAction::From)], "from"),
     (&[Action::Draft(DraftAction::To)], "to"),
     (&[Action::Draft(DraftAction::Cc)], "cc"),
     (&[Action::Draft(DraftAction::Bcc)], "bcc"),
@@ -392,7 +397,7 @@ const HELP: &[(&str, &[HelpLine])] = &[
             (
                 Context::List,
                 &[Action::General(General::Palette)],
-                "find a command",
+                "find anything",
             ),
             (
                 Context::List,
@@ -453,8 +458,9 @@ const HELP: &[(&str, &[HelpLine])] = &[
                 &[
                     Action::Triage(Triage::MoveTo),
                     Action::Triage(Triage::CopyTo),
+                    Action::Triage(Triage::Label),
                 ],
-                "move / copy to…",
+                "move / copy / label",
             ),
             (
                 Context::List,
@@ -564,8 +570,11 @@ const HELP: &[(&str, &[HelpLine])] = &[
             ),
             (
                 Context::List,
-                &[Action::Read(ReadAction::Conversation)],
-                "whole conversation",
+                &[
+                    Action::Read(ReadAction::Conversation),
+                    Action::Read(ReadAction::Drawer),
+                ],
+                "whole conversation / at the side",
             ),
             (
                 Context::List,
@@ -599,7 +608,7 @@ const HELP: &[(&str, &[HelpLine])] = &[
                     Action::Read(ReadAction::Suggested),
                     Action::Read(ReadAction::Unsubscribe),
                 ],
-                "copy code or open page / unsubscribe",
+                "answer, copy code or open page / unsubscribe",
             ),
             (
                 Context::List,
@@ -641,8 +650,11 @@ const HELP: &[(&str, &[HelpLine])] = &[
             ),
             (
                 Context::List,
-                &[Action::General(General::Accounts)],
-                "switch account",
+                &[
+                    Action::General(General::Accounts),
+                    Action::General(General::Theme),
+                ],
+                "switch account / theme",
             ),
             (Context::List, &[Action::General(General::Quit)], "quit"),
         ],
@@ -671,6 +683,7 @@ const COMMANDS: &[(Action, &str)] = &[
     (Action::Triage(Triage::MakeRule), "Make a rule from this"),
     (Action::Triage(Triage::RunRules), "Run the rules here"),
     (Action::Triage(Triage::MoveTo), "Move to a mailbox"),
+    (Action::Triage(Triage::Label), "Add or remove a label"),
     (Action::Triage(Triage::CopyTo), "Copy to a mailbox"),
     (Action::Triage(Triage::ToggleSeen), "Mark read or unread"),
     (Action::Triage(Triage::MarkRead), "Mark read"),
@@ -695,6 +708,7 @@ const COMMANDS: &[(Action, &str)] = &[
         Action::Read(ReadAction::Conversation),
         "Show the whole conversation",
     ),
+    (Action::Read(ReadAction::Drawer), "Conversation at the side"),
     (
         Action::Read(ReadAction::Scroll(Movement::Down)),
         "Scroll the message down",
@@ -767,6 +781,7 @@ const COMMANDS: &[(Action, &str)] = &[
         Action::Read(ReadAction::Suggested),
         "Copy code or open page",
     ),
+    (Action::Read(ReadAction::Suggested), "Answer an invitation"),
     (Action::Read(ReadAction::Unsubscribe), "Unsubscribe"),
     (Action::Mailbox(MailboxAction::Create), "New mailbox"),
     (
@@ -777,6 +792,7 @@ const COMMANDS: &[(Action, &str)] = &[
         Action::Mailbox(MailboxAction::Delete),
         "Delete this mailbox",
     ),
+    (Action::General(General::Theme), "Pick a theme"),
     (Action::General(General::Accounts), "Switch account"),
     (Action::General(General::Help), "Show every key"),
     (Action::General(General::Quit), "Quit"),

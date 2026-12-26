@@ -10,6 +10,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use anyhow::{Result, anyhow};
+use himalaya::account::context::Account;
 use himalaya::cli::resolve_account;
 use himalaya::config::{AccountConfig, Config};
 use himalaya::imap::client::build_imap_client;
@@ -19,6 +20,8 @@ use himalaya::unified::client::EmailClient;
 use pimalaya_config::toml::TomlConfig as _;
 use serde::Deserialize;
 use toml::Table;
+
+use super::Address;
 
 /// Where the accounts come from.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +72,16 @@ impl Accounts {
                 Ok((config, name, account))
             }
         }
+    }
+
+    /// The address the account `name` sends from, with the name it goes by.
+    pub fn address(&self, name: &str) -> Option<Address> {
+        let (shared, _, own) = self.resolve(Some(name)).ok()?;
+        let account = Account::from(shared).merge(Account::from(own));
+        Some(Address {
+            name: account.display_name,
+            email: account.email?,
+        })
     }
 
     /// Gives `session` the client that `command` runs over, when it has none and couldn't make one

@@ -6,6 +6,7 @@ use ratatui::layout::Flex;
 use ratatui::prelude::*;
 
 use super::action::{Action, ReadAction};
+use super::invitations::answer_panel;
 use super::keymap::Context;
 use super::mouse::Panes;
 use super::navigation::{Focus, Shown};
@@ -71,6 +72,7 @@ impl App {
         if self.overlay.as_ref().is_some_and(Overlay::dims_the_screen) {
             frame.render_widget(Backdrop, top.union(main));
         }
+        self.render_drawer(frame, main);
         self.render_overlay(frame, main);
     }
 
@@ -214,17 +216,26 @@ impl App {
         frame.render_widget(status, area);
     }
 
-    /// The open overlay, over the main area.
+    /// The open overlay, over the main area. The drawer is drawn on its own, as it keeps its scroll
+    /// within its text.
+    #[expect(clippy::too_many_lines, reason = "one arm per overlay")]
     fn render_overlay(&self, frame: &mut Frame<'_>, area: Rect) {
         match &self.overlay {
-            None => {}
+            None | Some(Overlay::Conversation(_)) => {}
             Some(Overlay::Help) => frame.render_widget(Help(&keymap::help()), area),
-            Some(Overlay::Picker(picker, _) | Overlay::Rule(MakingRule::Match(picker))) => {
+            Some(
+                Overlay::Picker(picker, _)
+                | Overlay::Sender(picker)
+                | Overlay::Labels(picker, _)
+                | Overlay::Rule(MakingRule::Match(picker)),
+            ) => {
                 frame.render_widget(picker, area);
             }
-            Some(Overlay::Palette(picker)) => frame.render_widget(picker, area),
+            Some(Overlay::Finder(picker)) => frame.render_widget(picker, area),
+            Some(Overlay::Theme(picker)) => frame.render_widget(picker, area),
             Some(Overlay::Go) => frame.render_widget(&self.go_panel(), area),
             Some(Overlay::Copy) => frame.render_widget(&self.copy_panel(), area),
+            Some(Overlay::Answer) => frame.render_widget(&answer_panel(), area),
             Some(Overlay::Similar(picker)) => frame.render_widget(picker, area),
             Some(Overlay::Rule(MakingRule::Do(picker, _))) => frame.render_widget(picker, area),
             Some(Overlay::Recipients(field, _)) => frame.render_widget(field, area),
