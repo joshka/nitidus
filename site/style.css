@@ -25,7 +25,7 @@ header a:hover, footer a:hover { text-decoration: underline; }
 .intro { padding: 2.5rem 0 2rem; }
 h1, h2 { font: normal clamp(2.6rem, 6.4vw, 4.6rem)/1.1 Georgia, serif; letter-spacing: -.045em; margin: 0; }
 .intro p { max-width: 62ch; margin: .8rem 0 0; font-size: 1.08rem; }
-nav { display: flex; gap: 2.25rem; border-bottom: 1px solid var(--line); }
+nav { display: flex; gap: 2rem; overflow-x: auto; border-bottom: 1px solid var(--line); }
 nav a { padding: .7rem 0; font-weight: 560; border-bottom: 3px solid transparent; }
 nav span { font: .84em ui-monospace, monospace; margin-right: .35em; }
 nav [aria-current] { color: var(--red); border-color: currentColor; }
@@ -41,7 +41,7 @@ kbd { padding: .05em .33em; border: 1px solid var(--line); border-radius: 4px; }
 .keys { margin-top: 1.2rem; }
 .keys summary { cursor: pointer; font-weight: 600; }
 .keys .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 2.5rem; }
-dl { display: grid; grid-template-columns: 4.8rem 1fr; gap: .3rem .9rem; margin: 0; }
+dl { display: grid; grid-template-columns: 5.4rem 1fr; gap: .3rem .9rem; margin: 0; }
 dt { white-space: nowrap; }
 dd { margin: 0; }
 .prose { display: grid; grid-template-columns: 1fr 1fr; gap: 0 7%; }

@@ -29,7 +29,7 @@ jobs:
       - name: Check that Pages will serve video and image data
         run: |
           test -s site/index.html
-          for story in inbox archive reply; do
+          for story in inbox find search reply archive colors; do
             test "$(file -b --mime-type "site/$story.mp4")" = video/mp4
             test "$(file -b --mime-type "site/$story.png")" = image/png
           done

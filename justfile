@@ -61,11 +61,12 @@ lint-actions:
     arbitre --config-file .config/arbitre.yaml
     zizmor --no-progress --strict-collection --persona pedantic .github
 
-# Refresh the six published LFS pointers from the demo recordings.
-record-site: (tape "inbox") (tape "archive") (tape "reply")
+# Refresh the published LFS pointers from the demo recordings, two tapes at a time.
+record-site: build
     #!/usr/bin/env bash
     set -euo pipefail
-    for name in {inbox,archive,reply}.{mp4,png}; do
+    printf '%s\n' inbox find search reply archive colors | xargs -P 2 -I{} betamax run tapes/{}.tape
+    for name in {inbox,find,search,reply,archive,colors}.{mp4,png}; do
         git lfs clean -- "site/$name" < "target/screens/$name" > "target/screens/$name.lfs"
         mv "target/screens/$name.lfs" "site/$name"
     done
