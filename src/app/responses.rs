@@ -101,8 +101,8 @@ impl App {
         } else {
             self.info(format!("Put back {count} message{}", plural(count)));
         }
-        self.check_mailbox(back.from);
-        self.check_mailbox(back.to);
+        self.check_mailbox(back.transfer.from.mailbox);
+        self.check_mailbox(back.transfer.to);
     }
 
     /// A second attempt at an errand went through.

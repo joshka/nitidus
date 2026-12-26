@@ -26,6 +26,8 @@ impl App {
             ReadAction::Source => self.toggle_source(),
             ReadAction::Find => self.prompt_find(),
             ReadAction::Conversation => self.toggle_conversation(),
+            ReadAction::Copy => self.open_copy(),
+            ReadAction::Scroll(movement) => self.reader.nudge(movement),
         }
     }
 

@@ -98,7 +98,7 @@ fn print_config_path(demo: &Demo) {
 fn run(account: &AccountSpec, mut settings: Settings, cli: &Cli) -> Result<()> {
     settings.picked_theme = cli.theme;
     ui::theme::set(settings.palette());
-    app::use_keys(&settings.keys)?;
+    app::use_keys(settings.key_style, &settings.keys)?;
     let app = app::App::new(account, settings, cli.mailbox.clone());
     let left = terminal::run(ui::theme().bg, |terminal| app.run(terminal))?;
     if let Some(left) = left {

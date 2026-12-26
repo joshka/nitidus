@@ -64,17 +64,14 @@ fn styled(text: &str, part: Part) -> Line<'static> {
     } else if depth > 0 {
         quoted(text, depth)
     } else if text.starts_with("# ") || text.starts_with("## ") {
-        Line::styled(
-            text.to_owned(),
-            Style::new().fg(t.accent).add_modifier(Modifier::BOLD),
-        )
+        Line::styled(text.to_owned(), heading_style())
     } else {
         Line::styled(text.to_owned(), Style::new().fg(t.fg))
     }
 }
 
 /// How many `>` open the line, spaces between them allowed.
-fn quote_depth(text: &str) -> usize {
+pub fn quote_depth(text: &str) -> usize {
     text.chars()
         .take_while(|&c| c == '>' || c == ' ')
         .filter(|&c| c == '>')
@@ -83,16 +80,24 @@ fn quote_depth(text: &str) -> usize {
 
 /// A quoted line: a faint bar per level, then the text in dim italics.
 fn quoted(text: &str, depth: usize) -> Line<'static> {
-    let t = theme();
-    let bars = Span::styled(
-        "┃ ".repeat(depth.min(MAX_QUOTE_DEPTH)),
-        Style::new().fg(t.faint),
-    );
     let text = text.trim_start_matches(['>', ' ']).to_owned();
-    Line::from(vec![
-        bars,
-        Span::styled(text, Style::new().fg(t.dim).add_modifier(Modifier::ITALIC)),
-    ])
+    Line::from(vec![bars(depth), Span::styled(text, quote_style())])
+}
+
+/// The faint bars before text quoted `depth` levels deep.
+pub fn bars(depth: usize) -> Span<'static> {
+    let bars = "┃ ".repeat(depth.min(MAX_QUOTE_DEPTH));
+    Span::styled(bars, Style::new().fg(theme().faint))
+}
+
+/// How quoted text looks.
+pub fn quote_style() -> Style {
+    Style::new().fg(theme().dim).add_modifier(Modifier::ITALIC)
+}
+
+/// How a heading looks.
+pub fn heading_style() -> Style {
+    Style::new().fg(theme().accent).add_modifier(Modifier::BOLD)
 }
 
 #[cfg(test)]

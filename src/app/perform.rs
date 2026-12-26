@@ -32,6 +32,7 @@ impl App {
             General::ToggleThreads => self.toggle_threads(),
             General::ToggleCompact => self.toggle_compact(),
             General::ToggleLayout => self.toggle_layout(),
+            General::ToggleZoom => self.toggle_zoom(),
             General::ToggleSubjects => self.toggle_subjects(),
             General::SaveView => self.prompt_save_view(),
             General::Undo => self.undo(),

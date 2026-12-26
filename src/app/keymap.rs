@@ -1,7 +1,9 @@
 //! Which key does what, as tables. Key dispatch, the status bar's hints and the help sheet all
 //! read these tables, so a binding changes in one place.
 
-use std::cell::RefCell;
+mod fastmail;
+
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result, bail};
@@ -12,7 +14,7 @@ use super::action::{
     Action, ComposeAction, DraftAction, FocusMove, General, ListAction, MailboxAction, ReadAction,
     Triage,
 };
-use crate::settings::Keys;
+use crate::settings::{KeyStyle, Keys};
 use crate::ui::help::HelpSection;
 use crate::ui::movement::Movement;
 
@@ -87,6 +89,9 @@ pub enum Context {
 thread_local! {
     /// The user's own keys, tried before the tables.
     static CUSTOM: RefCell<Vec<(Key, Action)>> = const { RefCell::new(Vec::new()) };
+
+    /// Whose keys the tables follow.
+    static STYLE: Cell<KeyStyle> = const { Cell::new(KeyStyle::Nitidus) };
 }
 
 /// Keys that work in every pane.
@@ -99,6 +104,7 @@ const GLOBAL: &[Binding] = &[
     bind(&[ch('T')], Action::General(General::ToggleThreads)),
     bind(&[ch('C')], Action::General(General::ToggleCompact)),
     bind(&[ch('W')], Action::General(General::ToggleLayout)),
+    bind(&[ch('Z')], Action::General(General::ToggleZoom)),
     bind(&[ch('t')], Action::General(General::ToggleSubjects)),
     bind(&[ch('v')], Action::General(General::SaveView)),
     bind(&[ch('u')], Action::General(General::Undo)),
@@ -170,9 +176,12 @@ const READER: &[Binding] = &[
 /// Keys acting on messages, from the list or the reader.
 const MESSAGE: &[Binding] = &[
     bind(&[ch('s')], Action::Triage(Triage::ToggleSeen)),
+    bind(&[ch('I')], Action::Triage(Triage::MarkRead)),
+    bind(&[ch('N')], Action::Triage(Triage::MarkUnread)),
     bind(&[ch('f')], Action::Triage(Triage::ToggleFlag)),
     bind(&[ch('a')], Action::Triage(Triage::Archive)),
     bind(&[ch('d')], Action::Triage(Triage::Delete)),
+    bind(&[ch('!')], Action::Triage(Triage::Spam)),
     bind(&[ch('w')], Action::Triage(Triage::Later)),
     bind(&[ch('M')], Action::Triage(Triage::MakeRule)),
     bind(&[ch('X')], Action::Triage(Triage::RunRules)),
@@ -200,6 +209,17 @@ const MESSAGE: &[Binding] = &[
     bind(&[ch('H')], Action::Read(ReadAction::Source)),
     bind(&[ctrl('f')], Action::Read(ReadAction::Find)),
     bind(&[ch('E')], Action::Read(ReadAction::Conversation)),
+    bind(&[ch('Y')], Action::Read(ReadAction::Copy)),
+    bind(&[ch('J')], Action::Read(ReadAction::Scroll(Movement::Down))),
+    bind(&[ch('K')], Action::Read(ReadAction::Scroll(Movement::Up))),
+    bind(
+        &[ctrl('d')],
+        Action::Read(ReadAction::Scroll(Movement::PageDown)),
+    ),
+    bind(
+        &[ctrl('u')],
+        Action::Read(ReadAction::Scroll(Movement::PageUp)),
+    ),
 ];
 
 /// Keys of the draft review screen; nothing else applies there.
@@ -406,8 +426,9 @@ const HELP: &[(&str, &[HelpLine])] = &[
                 &[
                     Action::Triage(Triage::Archive),
                     Action::Triage(Triage::Delete),
+                    Action::Triage(Triage::Spam),
                 ],
-                "archive / delete",
+                "archive / delete / spam",
             ),
             (
                 Context::List,
@@ -456,8 +477,11 @@ const HELP: &[(&str, &[HelpLine])] = &[
             ),
             (
                 Context::List,
-                &[Action::General(General::ToggleLayout)],
-                "reader below / beside",
+                &[
+                    Action::General(General::ToggleLayout),
+                    Action::General(General::ToggleZoom),
+                ],
+                "reader place / pane alone",
             ),
             (
                 Context::List,
@@ -515,6 +539,14 @@ const HELP: &[(&str, &[HelpLine])] = &[
             (
                 Context::List,
                 &[
+                    Action::Read(ReadAction::Scroll(Movement::Down)),
+                    Action::Read(ReadAction::Scroll(Movement::Up)),
+                ],
+                "scroll from the list",
+            ),
+            (
+                Context::List,
+                &[
                     Action::Read(ReadAction::OpenAttachments),
                     Action::Read(ReadAction::SaveAttachments),
                 ],
@@ -556,8 +588,11 @@ const HELP: &[(&str, &[HelpLine])] = &[
             ),
             (
                 Context::List,
-                &[Action::Read(ReadAction::Source)],
-                "message source",
+                &[
+                    Action::Read(ReadAction::Source),
+                    Action::Read(ReadAction::Copy),
+                ],
+                "source / copy part to clipboard",
             ),
         ],
     ),
@@ -610,12 +645,15 @@ const COMMANDS: &[(Action, &str)] = &[
     ),
     (Action::Triage(Triage::Archive), "Archive"),
     (Action::Triage(Triage::Delete), "Delete"),
+    (Action::Triage(Triage::Spam), "Spam or not spam"),
     (Action::Triage(Triage::Later), "Hide until later"),
     (Action::Triage(Triage::MakeRule), "Make a rule from this"),
     (Action::Triage(Triage::RunRules), "Run the rules here"),
     (Action::Triage(Triage::MoveTo), "Move to a mailbox"),
     (Action::Triage(Triage::CopyTo), "Copy to a mailbox"),
     (Action::Triage(Triage::ToggleSeen), "Mark read or unread"),
+    (Action::Triage(Triage::MarkRead), "Mark read"),
+    (Action::Triage(Triage::MarkUnread), "Mark unread"),
     (Action::Triage(Triage::ToggleFlag), "Flag or unflag"),
     (Action::List(ListAction::ToggleMark), "Mark this message"),
     (Action::List(ListAction::MarkAll), "Mark every message"),
@@ -630,10 +668,27 @@ const COMMANDS: &[(Action, &str)] = &[
     ),
     (Action::Read(ReadAction::Browser), "Open in the browser"),
     (Action::Read(ReadAction::Source), "Show the message source"),
+    (Action::Read(ReadAction::Copy), "Copy part of this message"),
     (Action::Read(ReadAction::Find), "Find in this message"),
     (
         Action::Read(ReadAction::Conversation),
         "Show the whole conversation",
+    ),
+    (
+        Action::Read(ReadAction::Scroll(Movement::Down)),
+        "Scroll the message down",
+    ),
+    (
+        Action::Read(ReadAction::Scroll(Movement::Up)),
+        "Scroll the message up",
+    ),
+    (
+        Action::Read(ReadAction::Scroll(Movement::PageDown)),
+        "Page the message down",
+    ),
+    (
+        Action::Read(ReadAction::Scroll(Movement::PageUp)),
+        "Page the message up",
     ),
     (Action::General(General::Search), "Search this mailbox"),
     (Action::General(General::Refresh), "Refresh"),
@@ -654,6 +709,10 @@ const COMMANDS: &[(Action, &str)] = &[
     (
         Action::General(General::ToggleLayout),
         "Reader below or beside",
+    ),
+    (
+        Action::General(General::ToggleZoom),
+        "This pane alone, or all",
     ),
     (
         Action::General(General::ToggleSubjects),
@@ -690,9 +749,9 @@ const COMMANDS: &[(Action, &str)] = &[
     (Action::General(General::Quit), "Quit"),
 ];
 
-/// Binds the user's own `keys`, each to the command it names, in place of any bound before. Nothing
-/// changes when one of them can't be read.
-pub fn customize(keys: &BTreeMap<String, Keys>) -> Result<()> {
+/// Follows `style`, and binds the user's own `keys` over it, each to the command it names, in place
+/// of any bound before. Nothing changes when one of them can't be read.
+pub fn customize(style: KeyStyle, keys: &BTreeMap<String, Keys>) -> Result<()> {
     let mut custom = Vec::new();
     for (command, keys) in keys {
         let named = |(_, name): &&(Action, &str)| name.to_lowercase().replace(' ', "-") == *command;
@@ -705,6 +764,7 @@ pub fn customize(keys: &BTreeMap<String, Keys>) -> Result<()> {
         }
     }
     CUSTOM.set(custom);
+    STYLE.set(style);
     Ok(())
 }
 
@@ -725,6 +785,33 @@ pub fn commands() -> Vec<(String, Action)> {
 impl Context {
     /// The tables consulted in this context, first match winning.
     fn tables(self) -> &'static [&'static [Binding]] {
+        match STYLE.get() {
+            KeyStyle::Nitidus => self.own_tables(),
+            KeyStyle::Fastmail => self.fastmail_tables(),
+        }
+    }
+
+    /// The tables with Fastmail's keys over nitidus's own.
+    fn fastmail_tables(self) -> &'static [&'static [Binding]] {
+        use fastmail::{GLOBAL as F_GLOBAL, LIST as F_LIST, MESSAGE as F_MESSAGE};
+        const READING: &[Binding] = fastmail::READER;
+        match self {
+            Self::Sidebar => &[SIDEBAR, NAVIGATION, F_GLOBAL, GLOBAL],
+            Self::List | Self::Marked => &[
+                F_LIST, F_MESSAGE, LIST, MESSAGE, NAVIGATION, F_GLOBAL, GLOBAL,
+            ],
+            Self::Reader => &[
+                READING, F_MESSAGE, READER, MESSAGE, NAVIGATION, F_GLOBAL, GLOBAL,
+            ],
+            Self::OneByOne => &[
+                READING, F_MESSAGE, READER, MESSAGE, SCROLL, F_GLOBAL, GLOBAL,
+            ],
+            Self::Draft => &[DRAFT],
+        }
+    }
+
+    /// The tables of nitidus's own keys.
+    fn own_tables(self) -> &'static [&'static [Binding]] {
         match self {
             Self::Sidebar => &[SIDEBAR, NAVIGATION, GLOBAL],
             Self::List | Self::Marked => &[LIST, MESSAGE, NAVIGATION, GLOBAL],
@@ -743,9 +830,14 @@ impl Context {
         {
             return Some(action);
         }
+        self.bound(pressed)
+    }
+
+    /// The action the tables give `key` here.
+    fn bound(self, key: Key) -> Option<Action> {
         let mut bindings = self.tables().iter().flat_map(|table| table.iter());
         bindings
-            .find(|binding| binding.keys.contains(&pressed))
+            .find(|binding| binding.keys.contains(&key))
             .map(|binding| binding.action)
     }
 
@@ -767,22 +859,30 @@ impl Context {
 
     /// The first key of each of `actions` here, joined by `separator`.
     fn keys_for(self, actions: &[Action], separator: &str) -> String {
-        let label = |action: &Action| self.first_key(*action).map_or_default(Key::label);
+        let label = |action: &Action| self.key_label(*action);
         actions.iter().map(label).join(separator)
     }
 
-    /// The first key bound to `action` here.
+    /// The key to show for `action` here, blank when it has none.
+    pub fn key_label(self, action: Action) -> String {
+        self.first_key(action).map_or_default(Key::label)
+    }
+
+    /// The first key that performs `action` here, leaving out any that another table or the user
+    /// gives to something else.
     fn first_key(self, action: Action) -> Option<Key> {
         let mine = |(key, bound)| (bound == action).then_some(key);
         if let Some(key) = self.custom().find_map(mine) {
             return Some(key);
         }
-        let mut bindings = self.tables().iter().flat_map(|table| table.iter());
+        let bindings = self.tables().iter().flat_map(|table| table.iter());
         let mut keys = bindings
-            .find(|binding| binding.action == action)
-            .into_iter()
+            .filter(|binding| binding.action == action)
             .flat_map(|binding| binding.keys.iter().copied());
-        keys.find(|key| self.custom().all(|(taken, _)| taken != *key))
+        keys.find(|key| {
+            let free = self.custom().all(|(taken, _)| taken != *key);
+            free && self.bound(*key) == Some(action)
+        })
     }
 
     /// The user's own keys here. The draft screen keeps to its own.
@@ -862,7 +962,10 @@ mod tests {
 
     /// Binds `keys` from TOML text.
     fn customized(keys: &str) -> Result<()> {
-        customize(&toml::from_str(keys).expect("a table of keys"))
+        customize(
+            KeyStyle::Nitidus,
+            &toml::from_str(keys).expect("a table of keys"),
+        )
     }
 
     #[test]
@@ -928,6 +1031,11 @@ mod tests {
         Context::Reader,
         Some(Action::General(General::Refresh))
     )]
+    #[case::the_message_scrolls_from_the_list(
+        KeyEvent::from(KeyCode::Char('J')),
+        Context::List,
+        Some(Action::Read(ReadAction::Scroll(Movement::Down)))
+    )]
     #[case::plain_is_not_control(KeyEvent::from(KeyCode::Char('r')), Context::Sidebar, None)]
     #[case::global_in_a_pane(
         KeyEvent::from(KeyCode::Char('?')),
@@ -945,7 +1053,14 @@ mod tests {
 
     #[test]
     fn no_key_is_bound_twice_in_one_table() {
-        let tables = [GLOBAL, NAVIGATION, SIDEBAR, LIST, READER, MESSAGE, DRAFT];
+        let own = [GLOBAL, NAVIGATION, SIDEBAR, LIST, READER, MESSAGE, DRAFT];
+        let theirs = [
+            fastmail::GLOBAL,
+            fastmail::LIST,
+            fastmail::READER,
+            fastmail::MESSAGE,
+        ];
+        let tables = own.into_iter().chain(theirs);
         let mut repeats = Vec::new();
         for table in tables {
             let keys: Vec<Key> = table
@@ -972,6 +1087,43 @@ mod tests {
             .collect();
 
         assert_eq!(keyless, Vec::<String>::new());
+    }
+
+    #[rstest]
+    #[case::archive('y', Context::List, Action::Triage(Triage::Archive))]
+    #[case::reply_all('a', Context::Reader, Action::Compose(ComposeAction::ReplyAll))]
+    #[case::undo('z', Context::List, Action::General(General::Undo))]
+    #[case::refresh('u', Context::List, Action::General(General::Refresh))]
+    #[case::back_to_the_list('u', Context::Reader, Action::Focus(FocusMove::Left))]
+    #[case::next_message('j', Context::Reader, Action::List(ListAction::NextMessage))]
+    #[case::next_row('j', Context::List, Action::Move(Movement::Down))]
+    #[case::nitidus_keys_remain('E', Context::List, Action::Read(ReadAction::Conversation))]
+    fn fastmails_keys_go_over_the_defaults(
+        #[case] key: char,
+        #[case] context: Context,
+        #[case] action: Action,
+    ) {
+        customize(KeyStyle::Fastmail, &BTreeMap::new()).expect("keys");
+
+        assert_eq!(
+            context.action(KeyEvent::from(KeyCode::Char(key))),
+            Some(action)
+        );
+    }
+
+    #[test]
+    fn hints_never_show_a_key_fastmails_keys_took() {
+        customize(KeyStyle::Fastmail, &BTreeMap::new()).expect("keys");
+
+        let scroll = Context::Reader.hints().swap_remove(0);
+        let nameless: Vec<String> = commands()
+            .into_iter()
+            .map(|(label, _)| label)
+            .filter(|label| label.ends_with(' '))
+            .collect();
+
+        assert_eq!(scroll, ("J/K".to_owned(), "scroll"));
+        assert_eq!(nameless, Vec::<String>::new());
     }
 
     #[test]

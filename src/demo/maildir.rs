@@ -10,7 +10,7 @@ use super::ME;
 use super::messages::{Account, FILLER_BODY, FILLER_COUNT, FILLER_SENDERS, Fake, MESSAGES};
 
 /// The folders every account has; `""` is the inbox.
-const FOLDERS: [&str; 5] = ["", "Archive", "Drafts", "Sent", "Trash"];
+const FOLDERS: [&str; 6] = ["", "Archive", "Drafts", "Sent", "Spam", "Trash"];
 
 /// The work account's address.
 const WORK: (&str, &str) = ("Rae Field", "rae@work.test");

@@ -37,7 +37,7 @@ Sleep 800ms
 Type "g"
 Sleep 300ms
 Type "t"
-Wait+Screen /You have WON/
+Wait+Screen /Your postage receipt/
 Sleep 600ms
 Type "l"
 Sleep 300ms

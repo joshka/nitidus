@@ -65,6 +65,7 @@ fn writes_queue_and_show_at_once() {
     let transfer = Transfer {
         from: selection,
         to: "imap/Archive".into(),
+        marks: Vec::new(),
     };
     let moved = client.move_messages(&transfer).expect("a move");
 

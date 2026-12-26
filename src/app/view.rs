@@ -5,14 +5,17 @@ use ratatui::Frame;
 use ratatui::layout::Flex;
 use ratatui::prelude::*;
 
+use super::action::{Action, ReadAction};
+use super::keymap::Context;
 use super::mouse::Panes;
-use super::navigation::Focus;
+use super::navigation::{Focus, Shown};
 use super::overlay::Overlay;
 use super::rules::MakingRule;
 use super::{App, keymap};
 use crate::ui::help::Help;
 use crate::ui::layout::Placeholder;
 use crate::ui::progress::Progress;
+use crate::ui::reader::ChipKeys;
 use crate::ui::status::Status;
 use crate::ui::theme;
 use crate::ui::topbar::TopBar;
@@ -32,6 +35,16 @@ const STACKED_LIST_PERCENT: u16 = 45;
 /// The list's share of the width beside the reader.
 const LIST_PERCENT: u16 = 38;
 
+/// The keys for the header card's chips, as they are bound now.
+fn chip_keys() -> ChipKeys {
+    let key = |action| Context::List.key_label(Action::Read(action));
+    ChipKeys {
+        suggested: key(ReadAction::Suggested),
+        unsubscribe: key(ReadAction::Unsubscribe),
+        conversation: key(ReadAction::Conversation),
+    }
+}
+
 impl App {
     /// Draws the whole screen.
     pub(super) fn render(&mut self, frame: &mut Frame<'_>) {
@@ -43,6 +56,7 @@ impl App {
         .areas(frame.area());
         frame.render_widget(self.top_bar(), top);
         self.panes = Panes::default();
+        self.reader.keys = chip_keys();
         self.render_main(frame, main);
         self.render_status(frame, bottom);
         self.render_overlay(frame, main);
@@ -64,15 +78,18 @@ impl App {
         }
     }
 
-    /// The draft under review, three panes, or the focused pane alone on a narrow terminal.
+    /// The draft under review, three panes, or the focused pane alone when zoomed or on a
+    /// narrow terminal.
     fn render_main(&mut self, frame: &mut Frame<'_>, area: Rect) {
         if let Some(composer) = self.drafting.composer() {
             frame.render_widget(composer, area);
         } else if let Some(total) = self.one_by_one {
             self.render_one_by_one(frame, area, total);
-        } else if area.width >= THREE_PANES && self.stacked {
+        } else if area.width < THREE_PANES || self.shown == Shown::Focused {
+            self.render_alone(frame, area);
+        } else if self.stacked {
             self.render_stacked(frame, area);
-        } else if area.width >= THREE_PANES {
+        } else {
             self.list.columns = false;
             self.reader.dense = false;
             let [sidebar, list, reader] = Layout::horizontal([
@@ -87,8 +104,6 @@ impl App {
             frame.render_widget(&mut self.list, list);
             self.panes.reader = reader;
             frame.render_widget(&mut self.reader, reader);
-        } else {
-            self.render_narrow(frame, area);
         }
     }
 
@@ -140,9 +155,10 @@ impl App {
         }
     }
 
-    /// One pane at a time; the sidebar sits beside the list.
-    fn render_narrow(&mut self, frame: &mut Frame<'_>, area: Rect) {
-        self.list.columns = false;
+    /// One pane at a time; the sidebar sits beside the list, whose rows are one line where they
+    /// fit.
+    fn render_alone(&mut self, frame: &mut Frame<'_>, area: Rect) {
+        self.list.columns = area.width >= THREE_PANES;
         self.reader.dense = false;
         match self.focus {
             Focus::Sidebar => {
@@ -185,6 +201,7 @@ impl App {
             }
             Some(Overlay::Palette(picker)) => frame.render_widget(picker, area),
             Some(Overlay::Go) => frame.render_widget(&self.go_panel(), area),
+            Some(Overlay::Copy) => frame.render_widget(&self.copy_panel(), area),
             Some(Overlay::Similar(picker)) => frame.render_widget(picker, area),
             Some(Overlay::Rule(MakingRule::Do(picker, _))) => frame.render_widget(picker, area),
             Some(Overlay::Recipients(field, _)) => frame.render_widget(field, area),

@@ -7,9 +7,6 @@ use super::App;
 use super::navigation::Focus;
 use crate::ui::movement::{Movement, Navigate};
 
-/// Lines of a message one notch of the wheel scrolls.
-const WHEEL_LINES: usize = 3;
-
 /// Where each pane was last drawn, empty while it isn't.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Panes {
@@ -80,11 +77,7 @@ impl App {
         }
         match self.panes.at(position) {
             Some(Focus::List) if self.list.navigate(movement) => self.open_current(),
-            Some(Focus::Reader) => {
-                for _ in 0..WHEEL_LINES {
-                    self.reader.navigate(movement);
-                }
-            }
+            Some(Focus::Reader) => self.reader.nudge(movement),
             Some(Focus::Sidebar | Focus::List) | None => {}
         }
     }

@@ -79,7 +79,11 @@ pub enum General {
     /// Unfold the selected bundle, or fold it again.
     ToggleFold,
 
-    /// Step back: close the source, leave the reader, clear marks, then clear the search.
+    /// Show the focused pane alone, or every pane again.
+    ToggleZoom,
+
+    /// Step back: close the source, show every pane, leave the reader, clear marks, then clear the
+    /// search.
     Back,
 }
 
@@ -127,6 +131,12 @@ pub enum Triage {
     /// Toggle read.
     ToggleSeen,
 
+    /// Mark read, whatever the messages were.
+    MarkRead,
+
+    /// Mark unread, whatever the messages were.
+    MarkUnread,
+
     /// Toggle the flag.
     ToggleFlag,
 
@@ -135,6 +145,9 @@ pub enum Triage {
 
     /// Move to the trash, or delete for good from inside it.
     Delete,
+
+    /// Report as spam, or as wanted from inside the junk mailbox.
+    Spam,
 
     /// Hide until a time picked from a list, or show a hidden message again.
     Later,
@@ -206,6 +219,12 @@ pub enum ReadAction {
 
     /// Show the whole conversation, or the message alone.
     Conversation,
+
+    /// Wait for a second key saying which part to copy to the clipboard.
+    Copy,
+
+    /// Scroll the message, whichever pane has focus.
+    Scroll(Movement),
 }
 
 /// Managing mailboxes, from the sidebar.

@@ -32,7 +32,14 @@ pub struct Transfer {
 
     /// The mailbox id they go to.
     pub to: String,
+
+    /// Keywords changed as they go.
+    #[serde(default)]
+    pub marks: Vec<Mark>,
 }
+
+/// One keyword set or cleared.
+pub type Mark = (Keyword, FlagChange);
 
 /// A keyword set or cleared on a selection.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]

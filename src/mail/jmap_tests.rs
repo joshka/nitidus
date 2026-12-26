@@ -7,22 +7,32 @@ use super::jmap_server::{JmapServer, Keeps};
 use super::{MailClient, Mailbox, Reach};
 
 /// An account with an inbox and an archive.
-fn mail(method: &str, _arguments: &Value) -> Value {
+fn mail(method: &str, arguments: &Value) -> Value {
     match method {
         "Mailbox/get" => json!({
             "accountId": "A", "state": "1", "notFound": [],
             "list": [mailbox("I", "Inbox", "inbox"), mailbox("R", "Archive", "archive")],
         }),
-        "Email/get" => json!({
-            "accountId": "A", "state": "1", "notFound": ["gone"],
-            "list": [
-                {"id": "moved", "messageId": ["lunch@x.test"], "mailboxIds": {"R": true}},
-                {"id": "stayed", "messageId": ["tea@x.test"], "mailboxIds": {"I": true}},
-                {"id": "other", "messageId": ["news@x.test"], "mailboxIds": {"R": true}},
-            ],
-        }),
+        "Email/get" => emails(&arguments["ids"]),
         _ => json!({}),
     }
+}
+
+/// The answer about the messages with these ids.
+fn emails(ids: &Value) -> Value {
+    let all = [
+        json!({"id": "moved", "messageId": ["lunch@x.test"], "mailboxIds": {"R": true}}),
+        json!({"id": "stayed", "messageId": ["tea@x.test"], "mailboxIds": {"I": true}}),
+        json!({"id": "other", "messageId": ["news@x.test"], "mailboxIds": {"R": true}}),
+    ];
+    let ids: Vec<&Value> = ids.as_array().into_iter().flatten().collect();
+    let known = |id: &Value| all.iter().any(|email| email["id"] == *id);
+    let gone: Vec<&Value> = ids.iter().copied().filter(|id| !known(id)).collect();
+    let found: Vec<&Value> = all
+        .iter()
+        .filter(|email| ids.contains(&&email["id"]))
+        .collect();
+    json!({"accountId": "A", "state": "1", "notFound": gone, "list": found})
 }
 
 /// The answer about one mailbox.
@@ -97,4 +107,17 @@ fn a_message_whose_id_was_never_known_is_not_found() {
     let found = server.client().find_messages("R", &wanted, &[]);
 
     assert_eq!(found.expect("a search"), Vec::<String>::new());
+}
+
+#[test]
+fn a_message_is_looked_up_again_when_the_server_has_closed_that_connection() {
+    let server = JmapServer::start(Keeps::Answers(2), mail);
+    let mut client = server.client().for_reading();
+    let wanted = ["lunch@x.test".to_owned()];
+    let once = ["moved".to_owned()];
+    let first = client.find_messages("R", &wanted, &once).expect("a search");
+
+    let second = client.find_messages("R", &wanted, &once);
+
+    assert_eq!(second.expect("a search"), first);
 }

@@ -128,17 +128,11 @@ impl ListingPurpose {
 /// Messages moved back, found by `Message-ID` because the move may have renumbered them.
 #[derive(Clone, Debug)]
 pub struct BringBack {
-    /// The mailbox they went to.
-    pub from: String,
+    /// The mailbox they went to, with the ids they had before, and the one they go back to.
+    pub transfer: Transfer,
 
     /// Their `Message-ID`s.
     pub message_ids: Vec<String>,
-
-    /// The ids they had before they went.
-    pub once: Vec<String>,
-
-    /// The mailbox they go back to.
-    pub to: String,
 }
 
 /// A mailbox renamed.
@@ -260,33 +254,23 @@ fn envelopes(client: &mut MailClient, listing: &Listing) -> Response {
 
 /// Messages moved back, answered with how many were found.
 fn bring_back(client: &mut MailClient, back: BringBack) -> Response {
-    let went = Selection {
-        mailbox: back.from.clone(),
-        ids: back.once.clone(),
-    };
-    let moved = move_found(client, &went, &back.message_ids, &back.to);
+    let moved = move_found(client, &back.transfer, &back.message_ids);
     answer("undo", moved, |count| Response::BroughtBack(back, count))
 }
 
-/// Moves the messages with these `Message-ID`s from the mailbox of `from`, where they once had its
-/// ids, to `to`, answering how many there were.
+/// Does `transfer` on the messages with these `Message-ID`s, which once had its ids, answering how
+/// many there were.
 fn move_found(
     client: &mut MailClient,
-    from: &Selection,
+    transfer: &Transfer,
     message_ids: &[String],
-    to: &str,
 ) -> Result<usize> {
-    let ids = client.find_messages(&from.mailbox, message_ids, &from.ids)?;
+    let ids = client.find_messages(&transfer.from.mailbox, message_ids, &transfer.from.ids)?;
     let count = ids.len();
     if count > 0 {
-        let transfer = Transfer {
-            from: Selection {
-                mailbox: from.mailbox.clone(),
-                ids,
-            },
-            to: to.to_owned(),
-        };
-        all_done(&client.move_messages(&transfer)?)?;
+        let mut found = transfer.clone();
+        found.from.ids = ids;
+        all_done(&client.move_messages(&found)?)?;
     }
     Ok(count)
 }
@@ -298,7 +282,7 @@ pub fn finish(client: &mut MailClient, errand: Errand) -> Result<()> {
         Errand::Move {
             transfer,
             message_ids,
-        } => move_found(client, &transfer.from, &message_ids, &transfer.to).map(drop),
+        } => move_found(client, &transfer, &message_ids).map(drop),
         Errand::Delete {
             selection,
             message_ids,

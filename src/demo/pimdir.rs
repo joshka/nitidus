@@ -19,11 +19,12 @@ use io_pimdir::summary::mail;
 const SOURCE: &str = "imap";
 
 /// The Maildir folders seeded, and the collection each becomes (`imap/<name>`).
-const COLLECTIONS: [(&str, &str); 5] = [
+const COLLECTIONS: [(&str, &str); 6] = [
     ("", "INBOX"),
     ("Archive", "Archive"),
     ("Drafts", "Drafts"),
     ("Sent", "Sent"),
+    ("Spam", "Spam"),
     ("Trash", "Trash"),
 ];
 

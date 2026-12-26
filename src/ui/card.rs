@@ -30,7 +30,7 @@ pub struct Card<'a> {
     pub dense: bool,
 
     /// What one key does with the message, as the key and what it does.
-    pub actions: Vec<(&'static str, String)>,
+    pub actions: Vec<(String, String)>,
 }
 
 /// One labeled field of a card.
@@ -110,9 +110,9 @@ fn field_line(field: &Field) -> Line<'static> {
 }
 
 /// Each action's key as a chip, then what it does.
-fn actions_line(actions: &[(&'static str, String)]) -> Line<'static> {
+fn actions_line(actions: &[(String, String)]) -> Line<'static> {
     let t = theme();
-    let action = |(key, text): &(&'static str, String)| {
+    let action = |(key, text): &(String, String)| {
         let key_style = Style::new()
             .fg(t.bar)
             .bg(t.accent)

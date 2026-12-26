@@ -2,7 +2,7 @@
 //! and paging through a mailbox.
 
 use super::App;
-use super::action::{FocusMove, ListAction};
+use super::action::{Action, FocusMove, General, ListAction};
 use super::keymap::Context;
 use super::overlay::{Overlay, PromptFor};
 use crate::mail::{MessageRef, Role};
@@ -27,6 +27,17 @@ pub enum Focus {
 
     /// The message reader.
     Reader,
+}
+
+/// Which panes are drawn, where the terminal has room for all of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shown {
+    /// Every pane.
+    #[default]
+    All,
+
+    /// The focused one alone, following the focus.
+    Focused,
 }
 
 impl Focus {
@@ -214,6 +225,16 @@ impl App {
         });
     }
 
+    /// Shows the focused pane alone, or every pane again.
+    pub(super) fn toggle_zoom(&mut self) {
+        let (shown, said) = match self.shown {
+            Shown::All => (Shown::Focused, "This pane alone · esc for all"),
+            Shown::Focused => (Shown::All, "Every pane"),
+        };
+        self.shown = shown;
+        self.info(said);
+    }
+
     /// Switches between tidied subjects and subjects as sent.
     pub(super) fn toggle_subjects(&mut self) {
         let said = match self.list.toggle_subjects() {
@@ -233,10 +254,11 @@ impl App {
     /// Switches bundles on or off.
     pub(super) fn toggle_bundles(&mut self) {
         let bundled = self.list.toggle_bundles();
+        let unfold = Context::List.key_label(Action::General(General::ToggleFold));
         self.info(if bundled {
-            "Bundled · z unfolds one"
+            format!("Bundled · {unfold} unfolds one")
         } else {
-            "Every message on its own row"
+            "Every message on its own row".to_owned()
         });
         self.open_current();
     }
@@ -250,7 +272,8 @@ impl App {
         }
     }
 
-    /// Steps back: closes the source, leaves the reader, clears marks, then clears the search.
+    /// Steps back: closes the source, shows every pane, leaves the reader, clears marks, then
+    /// clears the search.
     pub(super) fn back(&mut self) {
         if self.reader.showing_source() {
             self.reader.toggle_source();
@@ -258,6 +281,8 @@ impl App {
             self.reader.find("");
         } else if self.one_by_one.is_some() {
             self.toggle_one_by_one();
+        } else if self.shown == Shown::Focused {
+            self.toggle_zoom();
         } else if self.focus == Focus::Reader {
             self.set_focus(Focus::List);
         } else if self.list.has_marks() {
@@ -348,6 +373,8 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
     use ratatui::crossterm::event::{KeyCode, KeyEvent};
     use rstest::rstest;
 
@@ -367,6 +394,27 @@ mod tests {
         assert_eq!(everyone.as_deref(), Some("Ada Lovelace"));
         assert!(narrowed < all, "{narrowed} of {all}");
         assert_eq!((app.list.len(), app.search.is_none()), (all, true));
+    }
+
+    #[test]
+    fn a_zoomed_pane_follows_the_focus_until_esc() {
+        let (_dir, mut app) = app();
+        let drawn = |app: &mut App| {
+            let mut terminal = Terminal::new(TestBackend::new(120, 30)).expect("a test terminal");
+            terminal.draw(|frame| app.render(frame)).expect("a frame");
+            let panes = app.panes;
+            [panes.sidebar, panes.list, panes.reader].map(|pane| pane.width)
+        };
+
+        press(&mut app, "Z");
+        let list = drawn(&mut app);
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let reader = drawn(&mut app);
+        app.on_key(KeyEvent::from(KeyCode::Esc));
+        let all = drawn(&mut app);
+
+        assert_eq!((list, reader), ([0, 120, 0], [0, 0, 120]));
+        assert_eq!((app.focus, all.contains(&0)), (Focus::Reader, false));
     }
 
     #[test]

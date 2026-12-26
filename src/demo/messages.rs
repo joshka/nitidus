@@ -243,7 +243,7 @@ pub const MESSAGES: &[Fake] = &[
         subject: "You have WON!!!",
         hours_ago: 48,
         flags: "S",
-        folder: "Trash",
+        folder: "Spam",
         body: "Click here to claim.",
         ..Fake::DEFAULT
     },
@@ -424,7 +424,7 @@ pub const MESSAGES: &[Fake] = &[
         account: Account::Work,
         html: true,
         unsubscribe: Some("<mailto:leave@digest.test?subject=Leave%20the%20digest>"),
-        body: "<h2>Small tools, big wins</h2><p>This week: <b>five tools</b> that replace a <em>browser tab</em>.</p><ul><li><a href=\"https://digest.test/41/jj\">Stacked changes</a> without the ceremony</li><li><a href=\"https://digest.test/41/tapes\">Tapes</a> that test what a terminal shows</li></ul><p><a href=\"https://digest.test/41\">Read online</a></p><p>You get this because you signed up at digest.test.</p>",
+        body: DIGEST,
         ..Fake::DEFAULT
     },
     Fake {
@@ -489,6 +489,15 @@ pub const MESSAGES: &[Fake] = &[
         body: "Rae,\n\nAttached are the revised drawings. The carry mechanism changed again.\n\nCB",
         ..Fake::DEFAULT
     },
+    Fake {
+        from: ("Parcel Post", "receipts@parcel.test"),
+        subject: "Your postage receipt",
+        hours_ago: 72,
+        flags: "S",
+        folder: "Trash",
+        body: "One parcel, second class. Thank you for posting with us.",
+        ..Fake::DEFAULT
+    },
 ];
 
 /// Senders of the older mail that makes the inbox span several pages, and their subjects; `{n}`
@@ -523,6 +532,24 @@ pub const FILLER_COUNT: usize = 140;
 
 /// The body of every filler message.
 pub const FILLER_BODY: &str = "An older message, here so the mailbox spans more than one page.";
+
+/// A newsletter as its senders write them: laid out in tables, with preview text that is hidden.
+const DIGEST: &str = "<html><head><style>.preview { display: none }</style></head><body>
+<div class=\"preview\">Stacked changes, tapes and three more &zwnj;&nbsp;&zwnj;&nbsp;</div>
+<table width=\"600\"><tr><td>
+<table><tr><td><img src=\"https://digest.test/logo.png\" alt=\"Terminal Digest\"></td>
+<td><a href=\"https://digest.test/41?from=mail&amp;to=web\">Read online</a></td></tr></table>
+</td></tr><tr><td>
+<h2>Small tools, big wins</h2>
+<p>This week: <b>five tools</b> that replace a <em>browser tab</em>, and one that <s>needs</s> gets a new home.</p>
+<ul><li><a href=\"https://digest.test/41/jj\">Stacked changes</a> without the ceremony</li>
+<li><a href=\"https://digest.test/41/tapes\">Tapes</a> that test what a terminal shows</li></ul>
+<h3>Try it</h3><pre>jj new trunk
+jj describe -m \"One thing\"</pre>
+<blockquote>I stopped being afraid of rebasing. <b>Truly.</b></blockquote>
+<table><tr><th>Tool</th><th>Stars</th></tr><tr><td>jj</td><td>31k</td></tr><tr><td>betamax</td><td>2k</td></tr></table>
+</td></tr><tr><td><p>You get this because you signed up at digest.test.</p>
+<img src=\"https://digest.test/seen.gif\" width=\"1\" height=\"1\"></td></tr></table></body></html>";
 
 #[cfg(test)]
 mod tests {
