@@ -60,3 +60,22 @@ build:
 lint-actions:
     arbitre --config-file .config/arbitre.yaml
     zizmor --no-progress --strict-collection --persona pedantic .github
+
+# Refresh the six published LFS pointers from the demo recordings.
+record-site: (tape "inbox") (tape "archive") (tape "reply")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for name in {inbox,archive,reply}.{mp4,png}; do
+        git lfs clean -- "site/$name" < "target/screens/$name" > "target/screens/$name.lfs"
+        mv "target/screens/$name.lfs" "site/$name"
+    done
+
+# Make a playable copy from either LFS pointers (jj) or a smudged Git checkout.
+site:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p target/site
+    cp site/*.{html,css,js,svg} target/site/
+    for path in site/*.{mp4,png}; do
+        git lfs smudge -- "$path" < "$path" > "target/$path"
+    done

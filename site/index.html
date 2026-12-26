@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>nitidus — a terminal mail client</title>
+  <meta name="description" content="nitidus is a new, experimental terminal mail client built on Himalaya and Ratatui.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="nitidus — a terminal mail client">
+  <meta property="og:description" content="An experimental terminal mail client built on Himalaya and Ratatui.">
+  <meta property="og:url" content="https://www.joshka.net/nitidus/">
+  <meta property="og:image" content="https://www.joshka.net/nitidus/inbox.png">
+  <meta property="og:image:width" content="1416">
+  <meta property="og:image:height" content="642">
+  <meta property="og:image:alt" content="nitidus showing an inbox: mailboxes, a message list grouped by date, and an open message">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <strong>
+      <svg width="31" height="24" viewBox="0 0 31 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <rect x="1" y="2" width="29" height="20" rx="2"/>
+        <path d="m2 4 13.5 10L29 4M2 21l10-10m7 0 10 10"/>
+      </svg>
+      nitidus
+    </strong>
+    <a href="#demo">Try the demo</a>
+    <a href="https://github.com/joshka/nitidus">GitHub ↗</a>
+    <button id="theme" type="button" hidden aria-label="Switch to light mode">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+        <g class="sun">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>
+        </g>
+        <path class="moon" d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/>
+      </svg>
+    </button>
+  </header>
+  <main>
+    <section class="intro">
+      <div>
+        <h1>Mail in the terminal, on <em>Himalaya</em></h1>
+        <p><b>nitidus</b> is a new terminal mail client. It’s named for
+          <a href="https://en.wikipedia.org/wiki/Himalayan_field_rat"><i>Rattus nitidus</i></a>, the Himalayan field rat,
+          because it’s built on <a href="https://pimalaya.org/himalaya/">Himalaya</a> and <a href="https://ratatui.rs/">Ratatui</a>.
+          It’s still an experiment, shared for the ideas more than as a client to rely on.</p>
+      </div>
+      <img src="postage.svg" width="191" height="140" alt="">
+    </section>
+
+    <nav aria-label="Recordings">
+      <a href="#inbox"><span>01</span> Read</a>
+      <a href="#archive"><span>02</span> Search</a>
+      <a href="#reply"><span>03</span> Reply</a>
+    </nav>
+    <div aria-live="polite">
+      <figure id="inbox">
+        <video controls playsinline preload="metadata" poster="inbox.png" src="inbox.mp4" aria-label="Read" aria-describedby="read"></video>
+        <figcaption id="read">The newest message opens beside the list. <kbd>j</kbd> and <kbd>k</kbd> move
+          through the list, <kbd>g</kbd> goes back to the top, and <kbd>f</kbd> flags a message.
+          <a class="still" href="inbox.png">Open full-size still ↗</a>
+        </figcaption>
+      </figure>
+      <figure id="archive">
+        <video controls playsinline preload="metadata" poster="archive.png" src="archive.mp4" aria-label="Search" aria-describedby="find"></video>
+        <figcaption id="find"><kbd>h</kbd> moves to the mailboxes and <kbd>l</kbd> opens one, here Archive.
+          <kbd>/</kbd> searches it; <code>from:ada</code> leaves one message.
+          <a class="still" href="archive.png">Open full-size still ↗</a>
+        </figcaption>
+      </figure>
+      <figure id="reply">
+        <video controls playsinline preload="metadata" poster="reply.png" src="reply.mp4" aria-label="Reply" aria-describedby="send"></video>
+        <figcaption id="send"><kbd>r</kbd> opens a reply in <code>$EDITOR</code> with the message quoted.
+          After you save and quit, nitidus shows the reply for review, and <kbd>s</kbd> sends it.
+          <a class="still" href="reply.png">Open full-size still ↗</a>
+        </figcaption>
+      </figure>
+    </div>
+
+    <section class="features" aria-labelledby="features">
+      <h2 id="features">What it does</h2>
+      <ul class="summary">
+        <li><b>Any account Himalaya can reach</b>: IMAP, JMAP, Gmail, Microsoft Graph, Maildir, mbox, pimdir.</li>
+        <li><b>Mailboxes</b> grouped by date or thread, loaded a page at a time, checked for new mail every 30 seconds.</li>
+        <li><b>Reading</b> plain text and HTML, with attachments, a link picker and the raw source.</li>
+        <li><b>Triage</b> one message or many: read, flag, archive, delete, move, copy.</li>
+        <li><b>Search</b> with <code>from:ada is:unread has:attachment date:2d</code>.</li>
+        <li><b>Writing</b> in your own <code>$EDITOR</code>, with a review screen before anything sends.</li>
+        <li><b>Dark and light</b> themes, with text contrast checked by a test.</li>
+      </ul>
+      <details class="keys">
+        <summary>Every key</summary>
+        <div class="grid">
+        <div>
+          <h3>Move</h3>
+          <dl>
+            <dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>up and down</dd>
+            <dt><kbd>g</kbd> <kbd>G</kbd></dt><dd>first, last</dd>
+            <dt><kbd>h</kbd> <kbd>l</kbd></dt><dd>switch pane</dd>
+            <dt><kbd>enter</kbd></dt><dd>open</dd>
+            <dt><kbd>esc</kbd></dt><dd>back, clear</dd>
+            <dt><kbd>space</kbd></dt><dd>page down</dd>
+            <dt><kbd>n</kbd> <kbd>p</kbd></dt><dd>next, previous message</dd>
+          </dl>
+        </div>
+        <div>
+          <h3>Messages</h3>
+          <dl>
+            <dt><kbd>s</kbd></dt><dd>read</dd>
+            <dt><kbd>f</kbd></dt><dd>flag</dd>
+            <dt><kbd>a</kbd></dt><dd>archive</dd>
+            <dt><kbd>d</kbd></dt><dd>delete</dd>
+            <dt><kbd>m</kbd> <kbd>y</kbd></dt><dd>move, copy to…</dd>
+            <dt><kbd>x</kbd> <kbd>V</kbd></dt><dd>mark, mark all</dd>
+            <dt><kbd>T</kbd> <kbd>C</kbd></dt><dd>threads, compact</dd>
+          </dl>
+        </div>
+        <div>
+          <h3>Read</h3>
+          <dl>
+            <dt><kbd>o</kbd> <kbd>S</kbd></dt><dd>open, save attachments</dd>
+            <dt><kbd>L</kbd></dt><dd>links</dd>
+            <dt><kbd>B</kbd></dt><dd>open in browser</dd>
+            <dt><kbd>H</kbd></dt><dd>raw source</dd>
+          </dl>
+        </div>
+        <div>
+          <h3>Write</h3>
+          <dl>
+            <dt><kbd>c</kbd></dt><dd>compose</dd>
+            <dt><kbd>r</kbd> <kbd>R</kbd></dt><dd>reply, reply all</dd>
+            <dt><kbd>F</kbd></dt><dd>forward</dd>
+            <dt><kbd>e</kbd></dt><dd>edit a draft</dd>
+          </dl>
+        </div>
+        <div>
+          <h3>Review a draft</h3>
+          <dl>
+            <dt><kbd>s</kbd></dt><dd>send</dd>
+            <dt><kbd>d</kbd></dt><dd>save draft</dd>
+            <dt><kbd>a</kbd></dt><dd>attach</dd>
+            <dt><kbd>e</kbd></dt><dd>edit again</dd>
+            <dt><kbd>x</kbd></dt><dd>discard</dd>
+          </dl>
+        </div>
+        <div>
+          <h3>Everywhere</h3>
+          <dl>
+            <dt><kbd>/</kbd></dt><dd>search</dd>
+            <dt><kbd>ctrl-r</kbd></dt><dd>refresh</dd>
+            <dt><kbd>A</kbd></dt><dd>switch account</dd>
+            <dt><kbd>n</kbd> <kbd>R</kbd> <kbd>D</kbd></dt><dd>new, rename, delete mailbox</dd>
+            <dt><kbd>?</kbd></dt><dd>help</dd>
+            <dt><kbd>q</kbd></dt><dd>quit</dd>
+          </dl>
+        </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="prose" aria-labelledby="himalaya">
+      <h2 id="himalaya">Built on Himalaya</h2>
+      <div>
+        <p><a href="https://pimalaya.org/himalaya/">Himalaya</a> is a command-line mail client from
+          <a href="https://pimalaya.org/">Pimalaya</a>, a family of Rust tools for mail, contacts and calendars.
+          nitidus runs Himalaya 3’s own commands inside its process and reads their JSON output.</p>
+        <p>That one seam brings every backend Himalaya supports, plus its sending, MIME building, threading and
+          config. nitidus writes no MIME of its own, and it reads the same config file as the <code>himalaya</code> CLI.</p>
+      </div>
+      <div>
+        <p>Himalaya’s commands talk to the network, so they run on a worker thread. The screen keeps drawing
+          and taking keys while a slow server answers, and a spinner in the title bar says what is running.</p>
+        <p>pimdir, Pimalaya’s local SQLite store, is one more backend. <a href="https://github.com/pimalaya/neverest">Neverest</a>
+          fills it from a server; nitidus shows writes at once and marks them queued until the next sync.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="status">
+      <h2 id="status">An experiment</h2>
+      <div>
+        <p>nitidus is a test of how a Ratatui mail client could feel, not a replacement for one you already use.
+          It changes quickly, and some of what it shows can be wrong.
+          If <a href="https://neomutt.org/">NeoMutt</a>, <a href="http://www.mutt.org/">Mutt</a> or
+          <a href="https://aerc-mail.org/">aerc</a> works for you, keep using it.</p>
+        <p>Try it on the demo, or on an account you don’t mind it touching.</p>
+      </div>
+      <div>
+        <h3>Known rough edges</h3>
+        <ul>
+          <li>A write that fails outright can leave its change on screen until you refresh.</li>
+          <li>Search and <kbd>G</kbd> only cover the messages loaded so far.</li>
+          <li>Changes made in other clients show only after <kbd>ctrl-r</kbd>.</li>
+          <li>No undo, unread counts per mailbox, mouse, or config of its own yet.</li>
+        </ul>
+        <p>The <a href="https://github.com/joshka/nitidus/blob/main/docs/roadmap.md">roadmap</a> lists the rest.</p>
+      </div>
+    </section>
+
+    <section class="notes">
+      <div id="demo">
+        <h2>Try the demo</h2>
+        <p>With Rust installed, you can try nitidus without connecting a mail account.</p>
+        <pre><code>cargo install nitidus --locked
+nitidus demo</code></pre>
+        <p>The mailboxes are temporary. A local SMTP server catches outgoing mail, so you can reply freely. Press <kbd>?</kbd> for help.</p>
+      </div>
+      <div>
+        <h2>How it started</h2>
+        <p>I was playing with tabs and a little mail reader inspired by Ratatui’s
+          <a href="https://ratatui.rs/examples/apps/demo2/">demo2</a>.
+          When <a href="https://pimalaya.org/himalaya/">Himalaya 3</a> came out, I wired it up to real mail. JMAP has worked well for me.</p>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <a href="https://github.com/user-attachments/assets/26e6ffcb-067c-4885-be8f-81f25b8a5bfe">Full tour · 95 seconds ↗</a>
+  </footer>
+  <script src="story.js"></script>
+</body>
+</html>

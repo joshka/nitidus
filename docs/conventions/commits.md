@@ -11,4 +11,4 @@
 - Before changing messy behavior, land tests that pin what it does now.
 - Don't commit large binaries, such as recordings and other captures, because history keeps every
   version and each clone pays for it. Commit the text that makes them, such as tapes, and write the
-  output to an ignored folder.
+  output to an ignored folder. Use Git LFS pointers for published site media.

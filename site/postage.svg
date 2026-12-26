@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 191 140">
+  <style>
+    @media (prefers-color-scheme: dark) {
+      #postmark { stroke: #c2c4d3; }
+      #postmark text { fill: #c2c4d3; }
+    }
+  </style>
+  <defs>
+    <pattern id="hatch" patternUnits="userSpaceOnUse" width="4" height="3">
+      <path stroke="#a53720" d="M0 1h4"/>
+    </pattern>
+    <path id="wave" d="M3 0c27-16 56 16 88 0"/>
+  </defs>
+  <g transform="translate(77 9) rotate(7 53 60)" fill="#a53720">
+    <rect width="106" height="120" stroke="#faf8f1" stroke-width="7" stroke-dasharray="1 6" stroke-linecap="round"/>
+    <g fill="#faf8f1">
+      <rect x="9" y="9" width="88" height="102"/>
+      <circle cx="67" cy="36" r="12" fill="#a53720"/>
+      <path fill="url(#hatch)" d="M13 13h80v75H13z"/>
+      <path d="M13 70 33 47l5 4 13-21 19 29 8-8 15 19v19H13z"/>
+    </g>
+    <path d="M13 78 33 51l-3 11 9-6 12-22-2 17 7-4 16 22 6-14 15 21v12H13z"/>
+    <path fill="#faf8f1" d="m19 85 26-29-9 16 18-14-14 21 8-5-5 11zm43-19 11 8 6-12-4 18z"/>
+    <text x="54" y="104" font-family="Georgia,serif" font-size="12" letter-spacing="1.5" text-anchor="middle">HIMALAYA</text>
+  </g>
+  <g id="postmark" fill="none" stroke="#232941" opacity=".76" transform="rotate(-9 60 90)">
+    <use href="#wave" y="77"/><use href="#wave" y="83"/><use href="#wave" y="89"/>
+    <circle cx="116" cy="83" r="29"/><circle cx="116" cy="83" r="25"/>
+    <path d="M95 75h42M95 91h42"/>
+    <text x="116" y="87" text-anchor="middle" stroke="none" fill="#232941" font-family="monospace" font-size="11">1843</text>
+  </g>
+</svg>
