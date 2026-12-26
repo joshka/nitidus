@@ -2,7 +2,10 @@
 //!
 //! The language and its dates are pimdir's, parsed by the same parser Himalaya uses, so a search
 //! means the same here and on the backend. An envelope can't answer for a message's body: such a
-//! search still matches senders and subjects here, and [`Query::is_local`] says to ask the backend.
+//! search matches senders, subjects and the messages kept here, and [`Query::is_local`] says to ask
+//! the backend for the rest.
+
+use std::collections::{HashMap, HashSet};
 
 use io_pimdir::search::fold;
 use io_pimdir::search::query::{
@@ -12,9 +15,13 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use crate::mail::{Address, Envelope, HIDDEN};
+use crate::store::Store;
 
 /// How a search asks for the messages hidden until later, which only nitidus knows.
 const LATER: &str = "is:later";
+
+/// How a search asks for every mailbox rather than the open one.
+pub const EVERYWHERE: &str = "in:all";
 
 /// A parsed search.
 #[derive(Clone, Debug)]
@@ -22,8 +29,27 @@ pub struct Query {
     /// The search as typed.
     text: String,
 
+    /// Its text without [`EVERYWHERE`], as a backend takes it.
+    asked: String,
+
+    /// Which mailboxes it is for.
+    scope: Scope,
+
     /// What it asks.
     parsed: PimdirQuery,
+
+    /// The `Message-ID`s of the messages kept here that say each text it looks for.
+    saying: HashMap<String, HashSet<String>>,
+}
+
+/// The mailboxes a search is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scope {
+    /// The open one.
+    Open,
+
+    /// All of them.
+    Everywhere,
 }
 
 impl Query {
@@ -33,17 +59,51 @@ impl Query {
     ///
     /// When it isn't a search, with what the parser stumbled on.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let asked = text.replace(LATER, &format!("tag:{HIDDEN}"));
-        let parsed = PimdirQuery::parse(&asked).map_err(|error| error.message)?;
+        let (scope, asked) = scope_of(text);
+        let ours = asked.replace(LATER, &format!("tag:{HIDDEN}"));
+        let parsed = if ours.is_empty() && scope == Scope::Everywhere {
+            PimdirQuery::And(Vec::new())
+        } else {
+            PimdirQuery::parse(&ours).map_err(|error| error.message)?
+        };
         Ok(Self {
             text: text.to_owned(),
+            asked,
+            scope,
             parsed,
+            saying: HashMap::new(),
         })
+    }
+
+    /// Looks the texts it asks for up in the messages kept in `store`.
+    pub fn look_up(&mut self, store: &Store) -> anyhow::Result<()> {
+        let texts: Vec<String> = self
+            .parsed
+            .terms()
+            .iter()
+            .filter_map(|(term, _)| body_text(&term.predicate))
+            .map(ToOwned::to_owned)
+            .collect();
+        for text in texts {
+            let found = store.saying(&text)?;
+            self.saying.insert(text, found);
+        }
+        Ok(())
     }
 
     /// The search as typed.
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// The search as a backend takes it, empty when it is for everything.
+    pub fn asked(&self) -> &str {
+        &self.asked
+    }
+
+    /// Whether it is for every mailbox.
+    pub fn is_everywhere(&self) -> bool {
+        self.scope == Scope::Everywhere
     }
 
     /// Whether envelopes answer every part of it.
@@ -62,7 +122,27 @@ impl Query {
     /// Whether it holds for `envelope` now. A hidden message is found by what it says or who it is
     /// from, but not by, say, being unread.
     pub fn matches(&self, envelope: &Envelope) -> bool {
-        holds(&self.parsed, envelope) && (self.finds_hidden() || !envelope.has_flag(HIDDEN))
+        self.holds(&self.parsed, envelope) && (self.finds_hidden() || !envelope.has_flag(HIDDEN))
+    }
+
+    /// Whether `part` of it holds for `envelope`.
+    fn holds(&self, part: &PimdirQuery, envelope: &Envelope) -> bool {
+        match part {
+            PimdirQuery::And(all) => all.iter().all(|part| self.holds(part, envelope)),
+            PimdirQuery::Or(any) => any.iter().any(|part| self.holds(part, envelope)),
+            PimdirQuery::Not(part) => !self.holds(part, envelope),
+            PimdirQuery::Group(part) => self.holds(part, envelope),
+            PimdirQuery::Term(term) => {
+                self.says(&term.predicate, envelope) || term_holds(&term.predicate, envelope)
+            }
+        }
+    }
+
+    /// Whether the message `envelope` stands for is kept and says what `predicate` looks for.
+    fn says(&self, predicate: &PimdirQueryPredicate, envelope: &Envelope) -> bool {
+        let found = body_text(predicate).and_then(|text| self.saying.get(text));
+        let id = envelope.message_id.as_ref();
+        found.is_some_and(|found| id.is_some_and(|id| found.contains(id)))
     }
 
     /// Whether hidden messages are among what it finds.
@@ -78,6 +158,31 @@ impl Query {
         let mut terms = self.parsed.terms().into_iter();
         self.is_ours() || terms.any(|(term, _)| looks_for_one(&term.predicate))
     }
+}
+
+/// The mailboxes `text` is for, and the rest of it.
+fn scope_of(text: &str) -> (Scope, String) {
+    let words: Vec<&str> = text.split(' ').collect();
+    if !words.contains(&EVERYWHERE) {
+        return (Scope::Open, text.to_owned());
+    }
+    let rest: Vec<&str> = words
+        .into_iter()
+        .filter(|word| *word != EVERYWHERE)
+        .collect();
+    (Scope::Everywhere, rest.join(" ").trim().to_owned())
+}
+
+/// The text `predicate` looks for in what messages say, if it does.
+fn body_text(predicate: &PimdirQueryPredicate) -> Option<&str> {
+    let PimdirQueryPredicate::Text { field, text } = predicate else {
+        return None;
+    };
+    let in_bodies = matches!(
+        field,
+        PimdirQueryTextField::Any | PimdirQueryTextField::Body
+    );
+    in_bodies.then_some(text.text.as_str())
 }
 
 /// Whether an envelope carries what `predicate` asks about.
@@ -98,17 +203,6 @@ fn is_local(predicate: &PimdirQueryPredicate) -> bool {
                 | PimdirQueryPredicate::Date(_)
                 | PimdirQueryPredicate::Mid(_)
         ),
-    }
-}
-
-/// Whether `query` holds for `envelope`.
-fn holds(query: &PimdirQuery, envelope: &Envelope) -> bool {
-    match query {
-        PimdirQuery::And(all) => all.iter().all(|query| holds(query, envelope)),
-        PimdirQuery::Or(any) => any.iter().any(|query| holds(query, envelope)),
-        PimdirQuery::Not(query) => !holds(query, envelope),
-        PimdirQuery::Group(query) => holds(query, envelope),
-        PimdirQuery::Term(term) => term_holds(&term.predicate, envelope),
     }
 }
 
@@ -199,6 +293,25 @@ mod tests {
     #[case::one_part_is_enough("from:ada or body:budget", false)]
     fn a_search_of_bodies_needs_the_backend(#[case] text: &str, #[case] local: bool) {
         assert_eq!(Query::parse(text).expect("a search").is_local(), local);
+    }
+
+    #[rstest]
+    #[case::here("invoice", false, "invoice")]
+    #[case::first("in:all invoice", true, "invoice")]
+    #[case::last("from:ada  in:all", true, "from:ada")]
+    #[case::alone("in:all", true, "")]
+    #[case::part_of_a_word("in:allow", false, "in:allow")]
+    fn a_search_says_which_mailboxes_it_is_for(
+        #[case] text: &str,
+        #[case] everywhere: bool,
+        #[case] asked: &str,
+    ) {
+        let Ok(query) = Query::parse(text) else {
+            assert!(!everywhere);
+            return;
+        };
+
+        assert_eq!((query.is_everywhere(), query.asked()), (everywhere, asked));
     }
 
     #[test]

@@ -49,6 +49,9 @@ pub enum General {
     /// Search the open mailbox.
     Search,
 
+    /// Search every mailbox.
+    SearchEverywhere,
+
     /// Switch account.
     Accounts,
 
@@ -173,6 +176,9 @@ pub enum ComposeAction {
 
     /// Reply to the sender.
     Reply,
+
+    /// Reply to the sender from under the message.
+    QuickReply,
 
     /// Reply to everyone.
     ReplyAll,

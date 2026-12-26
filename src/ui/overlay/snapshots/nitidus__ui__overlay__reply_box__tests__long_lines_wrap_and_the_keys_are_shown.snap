@@ -1,0 +1,17 @@
+---
+source: src/ui/overlay/reply_box.rs
+expression: screen
+---
+
+
+
+   Reply to Ada Lovelace
+
+   Yes, Friday works for me and for the
+   others too.
+   See you there.
+
+
+
+
+   ctrl-s send · ctrl-o editor · esc revi

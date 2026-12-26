@@ -78,18 +78,20 @@ impl App {
         if let Some(effect) = effect {
             self.boxes.confirm(effect, latest, receipt);
         }
+        if matches!(
+            errand,
+            Errand::Copy { .. } | Errand::Flag { .. } | Errand::Save(_)
+        ) {
+            // Undo never looks these up; a flag is undone by sending its opposite.
+            self.outbox.errands.retain(|errand| errand.id != id);
+        }
         match errand {
             Errand::Send(draft) => Some(draft),
-            Errand::Move { transfer, .. } => {
+            Errand::Move { transfer, .. } | Errand::Copy { transfer, .. } => {
                 self.check_mailbox(transfer.to);
                 None
             }
-            Errand::Flag { .. } => {
-                // Undoing a flag sends its opposite, so nothing looks this errand up again.
-                self.outbox.errands.retain(|errand| errand.id != id);
-                None
-            }
-            Errand::Delete { .. } => None,
+            Errand::Delete { .. } | Errand::Flag { .. } | Errand::Save(_) => None,
         }
     }
 
@@ -97,10 +99,10 @@ impl App {
     pub(in crate::app) fn errand_finished(&mut self, id: i64) {
         if self.errand_done(id, &Receipt::default()).is_some() {
             self.error("A message may not have been sent; it is in Drafts");
-            let drafts = self.sidebar.find(Role::Drafts);
-            if let Some(drafts) = drafts.map(|drafts| drafts.id.clone()) {
-                self.check_mailbox(drafts);
-            }
+        }
+        let drafts = self.sidebar.find(Role::Drafts);
+        if let Some(drafts) = drafts.map(|drafts| drafts.id.clone()) {
+            self.check_mailbox(drafts);
         }
         self.check_open_mailbox();
     }
@@ -145,29 +147,39 @@ impl App {
             self.boxes.forget(effect);
             self.show_list();
         }
-        match outgoing.errand {
-            Errand::Send(draft) if self.quit || self.drafting.is_open() => {
-                // Saving it failed too: the journal keeps it for the next run to try.
-                if outgoing.attempt == Attempt::First {
-                    self.save_instead(id, draft);
-                }
-                return;
-            }
-            Errand::Send(draft) => {
-                self.drafting.reopen(Composer::new(*draft));
-                self.keep_draft();
-            }
-            Errand::Move { .. } | Errand::Delete { .. } | Errand::Flag { .. } => {}
+        if self.stays_written(id, outgoing.errand, outgoing.attempt) {
+            return;
         }
         let crossed_out = self.boxes.store.journal_done(id);
         self.boxes.settle(crossed_out);
     }
 
+    /// Opens the draft of an errand given up on again. While another draft is open it can't be, so
+    /// it is saved, and one that can't be saved either stays in the journal for the next run to
+    /// try. Answers whether the journal still needs the errand.
+    fn stays_written(&mut self, id: i64, errand: Errand, attempt: Attempt) -> bool {
+        if !matches!(errand, Errand::Send(_) | Errand::Save(_)) {
+            return false;
+        }
+        if self.quit || self.drafting.is_open() {
+            if attempt == Attempt::First {
+                self.save_instead(id, errand);
+            }
+            return true;
+        }
+        let (Errand::Send(draft) | Errand::Save(draft)) = errand else {
+            return false;
+        };
+        self.drafting.reopen(Composer::new(*draft));
+        self.keep_draft();
+        false
+    }
+
     /// Saves a draft that couldn't be sent, under the number it already has.
-    fn save_instead(&mut self, id: i64, draft: Box<Draft>) {
+    fn save_instead(&mut self, id: i64, errand: Errand) {
         self.outbox.errands.push(Outgoing {
             id,
-            errand: Errand::Send(draft),
+            errand,
             effect: None,
             due: Timestamp::now(),
             state: State::Waiting,
@@ -217,7 +229,7 @@ impl App {
     /// they were: ids may have been given out anew since.
     fn show_again(&mut self, errand: &Errand) -> Option<EffectId> {
         let (mailbox, message_ids, change) = match errand {
-            Errand::Send(_) => return None,
+            Errand::Send(_) | Errand::Save(_) | Errand::Copy { .. } => return None,
             Errand::Move {
                 transfer,
                 message_ids,
@@ -243,11 +255,10 @@ impl App {
     pub(in crate::app) fn send_flag(&mut self, update: FlagUpdate) {
         let Selection { mailbox, ids } = update.selection.clone();
         let (keyword, change) = (update.keyword, update.change);
-        if mailbox == self.mailbox() {
-            self.list
-                .edit(&ids, |envelope| envelope.apply(keyword, change));
-        }
-        let message_ids = self.boxes.message_ids(&mailbox, &ids);
+        let rows = self.rows_of(&update.selection);
+        self.list
+            .edit(&rows, |envelope| envelope.apply(keyword, change));
+        let message_ids = self.message_ids_of(&update.selection);
         let effect = self
             .boxes
             .change(mailbox, ids, Change::Flag(keyword, change));
@@ -265,6 +276,8 @@ impl App {
 fn first_attempt(errand: Errand) -> (&'static str, Request) {
     match errand {
         Errand::Move { transfer, .. } => ("Moving", Request::Move(transfer)),
+        Errand::Copy { transfer, .. } => ("Copying", Request::Copy(transfer)),
+        Errand::Save(draft) => ("Saving draft", Request::Submit(draft, Submit::SaveDraft)),
         Errand::Delete { selection, .. } => ("Deleting", Request::Delete(selection)),
         Errand::Flag { update, .. } => ("Updating", Request::Flag(update)),
         Errand::Send(draft) => ("Sending", Request::Submit(draft, Submit::Send)),
@@ -277,7 +290,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::app::action::ComposeAction;
+    use crate::app::action::{ComposeAction, DraftAction};
     use crate::app::compose::Drafting;
     use crate::app::tests::{app, press, settings, settle, spec};
     use crate::mail::Keyword;
@@ -415,6 +428,72 @@ mod tests {
 
         assert!(!app.drafting.is_open());
         assert_eq!(app.outbox.scheduled().len(), 1);
+    }
+
+    #[test]
+    fn a_copy_made_offline_goes_out_later() {
+        let (_dir, mut app) = offline();
+        let archive = app
+            .sidebar
+            .find(Role::Archive)
+            .expect("an archive")
+            .id
+            .clone();
+        let before = app.list.len();
+
+        app.copy_to(&archive);
+        let held = app.outbox.held();
+        come_back(&mut app);
+
+        assert_eq!((held, app.outbox.errands.len()), (1, 0));
+        assert_eq!((app.list.len(), held_in(&mut app, "Archive")), (before, 3));
+    }
+
+    #[test]
+    fn a_copy_whose_answer_was_lost_is_not_made_twice() {
+        let (_dir, mut app) = app();
+        let archive = app
+            .sidebar
+            .find(Role::Archive)
+            .expect("an archive")
+            .id
+            .clone();
+        app.copy_to(&archive);
+
+        cut_off(&mut app, Reach::Lost);
+        settle(&mut app);
+        come_back(&mut app);
+
+        assert_eq!(held_in(&mut app, "Archive"), 3);
+    }
+
+    #[test]
+    fn a_draft_saved_offline_closes_and_is_in_drafts_later() {
+        let (_dir, mut app) = app();
+        let before = held_in(&mut app, "Drafts");
+        let draft = draft(&mut app);
+        app.disconnected();
+        app.drafting.reopen(Composer::new(*draft));
+
+        app.draft_action(DraftAction::Save);
+        let waiting = (app.drafting.is_open(), app.outbox.held());
+        come_back(&mut app);
+
+        assert_eq!(waiting, (false, 1));
+        assert_eq!(held_in(&mut app, "Drafts"), before + 1);
+    }
+
+    #[test]
+    fn a_draft_that_cannot_be_saved_opens_again() {
+        let (_dir, mut app) = app();
+        let draft = draft(&mut app);
+        app.drafting.reopen(Composer::new(*draft));
+        app.draft_action(DraftAction::Save);
+
+        cut_off(&mut app, Reach::Refused);
+
+        assert!(app.drafting.is_open());
+        assert_eq!(app.outbox.errands.len(), 0);
     }
 
     #[test]

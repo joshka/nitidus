@@ -6,6 +6,7 @@ use jiff::Timestamp;
 use ratatui::crossterm::event::KeyEvent;
 
 use super::action::Action;
+use super::quick_reply::QuickReply;
 use super::recipients::Header;
 use super::rules::MakingRule;
 use super::when::{Choice, Waits};
@@ -46,6 +47,9 @@ pub enum Overlay {
 
     /// The addresses of a draft's header, being typed.
     Recipients(Recipients, Header),
+
+    /// A reply typed under its message.
+    QuickReply(Box<QuickReply>),
 
     /// An attachment to take off the draft.
     Detach(Picker<PathBuf>),
@@ -109,7 +113,7 @@ pub enum PromptFor {
 /// What a yes is for.
 pub enum ConfirmFor {
     /// Deleting these messages for good, from the trash.
-    DeleteForever(Selection),
+    DeleteForever(Vec<Selection>),
 
     /// Deleting the mailbox with this id.
     DeleteMailbox(String),
@@ -141,6 +145,7 @@ impl App {
             Overlay::Rule(making) => self.on_rule_key(making, key),
             Overlay::Scheduled(picker) => self.on_scheduled_key(picker, key),
             Overlay::Recipients(field, header) => self.on_recipients_key(field, header, key),
+            Overlay::QuickReply(reply) => self.on_quick_reply_key(reply, key),
             Overlay::Detach(picker) => self.on_detach_key(picker, key),
             Overlay::When(picker, waits) => self.on_when_key(picker, waits, key),
             Overlay::Prompt(prompt, purpose) => self.on_prompt_key(prompt, purpose, key),
@@ -153,7 +158,7 @@ impl App {
         match picker.handle(key) {
             Outcome::Open => self.overlay = Some(Overlay::Picker(picker, purpose)),
             Outcome::Cancelled => {}
-            Outcome::Done(choice) => self.picked(purpose, choice),
+            Outcome::Done(choice) => self.picked(purpose, &choice),
         }
     }
 
@@ -220,13 +225,13 @@ impl App {
     }
 
     /// Acts on a picked item.
-    fn picked(&mut self, purpose: PickFor, choice: String) {
+    fn picked(&mut self, purpose: PickFor, choice: &str) {
         match purpose {
             PickFor::MoveTo => self.move_to(choice),
             PickFor::CopyTo => self.copy_to(choice),
-            PickFor::Account => self.switch_account(&choice),
-            PickFor::Link | PickFor::File => self.open_target(&choice),
-            PickFor::Copy(name) => self.copy(name, &choice),
+            PickFor::Account => self.switch_account(choice),
+            PickFor::Link | PickFor::File => self.open_target(choice),
+            PickFor::Copy(name) => self.copy(name, choice),
         }
     }
 
@@ -246,7 +251,7 @@ impl App {
     /// Acts on a yes.
     fn confirmed(&mut self, purpose: ConfirmFor) {
         match purpose {
-            ConfirmFor::DeleteForever(selection) => self.send_delete(&selection),
+            ConfirmFor::DeleteForever(selections) => self.send_delete(selections),
             ConfirmFor::DeleteMailbox(mailbox) => self.delete_mailbox(mailbox),
             ConfirmFor::Unsubscribe(link) => self.unsubscribe(&link),
             ConfirmFor::RunRules(rules) => self.run_rules(&rules),

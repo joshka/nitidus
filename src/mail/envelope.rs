@@ -109,6 +109,10 @@ pub struct Envelope {
     #[serde(default, deserialize_with = "date_or_none")]
     pub date: Option<Timestamp>,
 
+    /// The bytes of the whole message, `None` when the backend can't tell.
+    #[serde(default)]
+    pub size: Option<u64>,
+
     /// Whether the message carries an attachment, `None` when the backend can't tell.
     #[serde(default)]
     pub has_attachment: Option<bool>,

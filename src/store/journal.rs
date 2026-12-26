@@ -42,8 +42,31 @@ pub enum Errand {
         message_ids: Vec<String>,
     },
 
+    /// Messages to copy.
+    Copy {
+        /// The messages and where the copies go.
+        transfer: Transfer,
+
+        /// Their `Message-ID`s.
+        message_ids: Vec<String>,
+    },
+
     /// A draft to send.
     Send(Box<Draft>),
+
+    /// A draft to save to the drafts mailbox.
+    Save(Box<Draft>),
+}
+
+impl Errand {
+    /// The messages it takes out of their mailbox, if it does.
+    pub fn leaving(&self) -> Option<&Selection> {
+        match self {
+            Self::Move { transfer, .. } => Some(&transfer.from),
+            Self::Delete { selection, .. } => Some(selection),
+            Self::Flag { .. } | Self::Copy { .. } | Self::Send(_) | Self::Save(_) => None,
+        }
+    }
 }
 
 /// An errand in the journal.

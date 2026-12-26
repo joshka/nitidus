@@ -6,6 +6,7 @@ mod confirm;
 mod picker;
 mod prompt;
 mod recipients;
+mod reply_box;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::prelude::*;
@@ -15,6 +16,7 @@ pub use self::confirm::Confirm;
 pub use self::picker::Picker;
 pub use self::prompt::Prompt;
 pub use self::recipients::Recipients;
+pub use self::reply_box::{Finish, ReplyBox};
 use super::layout::{below, line};
 use super::theme;
 

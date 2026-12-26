@@ -5,9 +5,8 @@ use super::App;
 use super::action::Triage;
 use super::outbox::Undo;
 use super::overlay::{ConfirmFor, Overlay, PickFor};
-use crate::mail::{FlagChange, FlagUpdate, Keyword, Role, Selection, Transfer};
+use crate::mail::{FlagChange, FlagUpdate, Keyword, Role, Selection};
 use crate::ui::overlay::{Confirm, Picker};
-use crate::worker::Request;
 
 impl App {
     /// Performs a triage action.
@@ -29,21 +28,14 @@ impl App {
         }
     }
 
-    /// The messages triage acts on, `None` when the list is empty.
-    fn selection(&self) -> Option<Selection> {
-        let ids = self.list.targets();
-        (!ids.is_empty()).then(|| Selection {
-            mailbox: self.mailbox(),
-            ids,
-        })
+    /// The messages triage acts on by mailbox, none when the list is empty.
+    fn selections(&self) -> Vec<Selection> {
+        self.selections_of(&self.list.targets())
     }
 
     /// Sets `keyword` on the selection, or clears it when every message already has it.
     fn toggle_keyword(&mut self, keyword: Keyword) {
-        let Some(selection) = self.selection() else {
-            return;
-        };
-        let change = if self.list.all_have(&selection.ids, keyword) {
+        let change = if self.list.all_have(&self.list.targets(), keyword) {
             FlagChange::Remove
         } else {
             FlagChange::Add
@@ -53,31 +45,29 @@ impl App {
 
     /// Sets or clears `keyword` on the selection, unless every message is that way already.
     fn set_keyword(&mut self, keyword: Keyword, change: FlagChange) {
-        let Some(selection) = self.selection() else {
-            return;
-        };
-        let opposite = match change {
-            FlagChange::Add => FlagChange::Remove,
-            FlagChange::Remove => FlagChange::Add,
-        };
-        let update = |ids, change| FlagUpdate {
-            selection: Selection {
-                mailbox: selection.mailbox.clone(),
-                ids,
-            },
-            keyword,
-            change,
-        };
-        let changing = self.list.without(&selection.ids, keyword, change);
-        if keyword == Keyword::Seen {
+        let targets = self.list.targets();
+        let changing = self.list.without(&targets, keyword, change);
+        if keyword == Keyword::Seen && !targets.is_empty() {
             self.leave_seen_alone();
         }
         if changing.is_empty() {
             return;
         }
-        let reverse = update(changing, opposite);
-        self.outbox.remember(Undo::Flag(reverse));
-        self.send_flag(update(selection.ids.clone(), change));
+        let update = |selection, change| FlagUpdate {
+            selection,
+            keyword,
+            change,
+        };
+        let opposite = match change {
+            FlagChange::Add => FlagChange::Remove,
+            FlagChange::Remove => FlagChange::Add,
+        };
+        let reverse = self.selections_of(&changing).into_iter();
+        let reverse = reverse.map(|selection| Undo::Flag(update(selection, opposite)));
+        self.outbox.remember(Undo::Several(reverse.collect()));
+        for selection in self.selections_of(&targets) {
+            self.send_flag(update(selection, change));
+        }
     }
 
     /// Moves the selection to the archive mailbox.
@@ -88,8 +78,7 @@ impl App {
             .map(|mailbox| mailbox.id.clone())
         {
             None => self.error("No archive mailbox"),
-            Some(archive) if archive == self.mailbox() => {}
-            Some(archive) => self.move_to(archive),
+            Some(archive) => self.move_to(&archive),
         }
     }
 
@@ -99,89 +88,78 @@ impl App {
             self.error("No spam mailbox");
             return;
         };
-        if junk != self.mailbox() {
-            self.judge(junk, Keyword::Junk, Keyword::NotJunk, "Reported as spam:");
-        }
+        self.judge(&junk, Keyword::Junk, Keyword::NotJunk, "Reported as spam:");
     }
 
     /// Moves the selection from the junk mailbox to the inbox and marks it as wanted.
     fn not_spam(&mut self) {
         let inbox = self.sidebar.find(Role::Inbox).map(|inbox| inbox.id.clone());
         if let Some(inbox) = inbox.filter(|_| self.in_role(Role::Junk)) {
-            self.judge(inbox, Keyword::NotJunk, Keyword::Junk, "Not spam:");
+            self.judge(&inbox, Keyword::NotJunk, Keyword::Junk, "Not spam:");
         }
     }
 
     /// Moves the selection to `to`, setting the keyword `is` and clearing its opposite `isnt`.
-    fn judge(&mut self, to: String, is: Keyword, isnt: Keyword, said: &str) {
-        let Some(from) = self.selection() else { return };
-        let marks = vec![(is, FlagChange::Add), (isnt, FlagChange::Remove)];
-        self.send_transfer(Transfer { from, to, marks }, said);
+    fn judge(&mut self, to: &str, is: Keyword, isnt: Keyword, said: &str) {
+        let marks = [(is, FlagChange::Add), (isnt, FlagChange::Remove)];
+        self.send_move(self.selections(), to, &marks, said);
     }
 
     /// Deletes the selection, asking first inside the trash, where it is for good.
     fn delete_or_confirm(&mut self) {
-        let Some(selection) = self.selection() else {
-            return;
-        };
+        let selections = self.selections();
         if !self.in_role(Role::Trash) {
-            self.send_delete(&selection);
+            self.send_delete(selections);
             return;
         }
-        let count = selection.ids.len();
+        let count = self.list.targets().len();
+        if count == 0 {
+            return;
+        }
         let question = format!("Delete {count} message{} for good?", plural(count));
         self.overlay = Some(Overlay::Confirm(
             Confirm::new(question),
-            ConfirmFor::DeleteForever(selection),
+            ConfirmFor::DeleteForever(selections),
         ));
     }
 
     /// Asks which mailbox the selection goes to.
     fn pick_destination(&mut self, purpose: PickFor) {
-        let Some(selection) = self.selection() else {
+        let selections = self.selections();
+        let count = self.list.targets().len();
+        if count == 0 {
             return;
-        };
+        }
         let verb = if purpose == PickFor::MoveTo {
             "Move"
         } else {
             "Copy"
         };
-        let count = selection.ids.len();
         let title = format!("{verb} {count} message{} to…", plural(count));
-        let others = self
-            .sidebar
-            .mailboxes()
-            .iter()
-            .filter(|mailbox| mailbox.id != selection.mailbox);
+        // Where all of them are already is no place to go.
+        let here = |id: &str| selections.iter().all(|selection| selection.mailbox == id);
+        let others = self.sidebar.mailboxes().iter();
         let items = others
+            .filter(|mailbox| !here(&mailbox.id))
             .map(|mailbox| (mailbox.label().to_owned(), mailbox.id.clone()))
             .collect();
         self.overlay = Some(Overlay::Picker(Picker::new(title, items), purpose));
     }
 
     /// Moves the selection to the mailbox with id `to`.
-    pub(super) fn move_to(&mut self, to: String) {
-        let Some(from) = self.selection() else { return };
+    pub(super) fn move_to(&mut self, to: &str) {
         let archiving = self
             .sidebar
             .find(Role::Archive)
             .is_some_and(|archive| archive.id == to);
         let said = if archiving { "Archived" } else { "Moved" };
-        self.send_move(&from, to, said);
+        self.send_move(self.selections(), to, &[], said);
     }
 
     /// Copies the selection to the mailbox with id `to`.
-    pub(super) fn copy_to(&mut self, to: String) {
-        let Some(from) = self.selection() else { return };
+    pub(super) fn copy_to(&mut self, to: &str) {
+        self.send_copy(self.selections(), to);
         self.list.clear_marks();
-        self.request(
-            "Copying",
-            Request::Copy(Transfer {
-                from,
-                to,
-                marks: Vec::new(),
-            }),
-        );
     }
 }
 

@@ -36,11 +36,13 @@ pub struct Opening {
 impl App {
     /// Shows the selected message, or clears the reader when nothing is selected.
     pub(super) fn open_current(&mut self) {
-        let Some(envelope) = self.list.current().cloned() else {
+        let Some(mut envelope) = self.list.current().cloned() else {
             self.close_message();
             return;
         };
-        let target = Some(self.reference(&envelope));
+        let place = self.place_of(&envelope.id);
+        envelope.id.clone_from(&place.id);
+        let target = Some(place);
         if self.opening.target == target {
             return;
         }
@@ -60,14 +62,6 @@ impl App {
         self.opening.target = None;
         self.opening.shown_at = None;
         self.reader.clear();
-    }
-
-    /// How the backend knows a message of the open mailbox.
-    fn reference(&self, envelope: &Envelope) -> MessageRef {
-        MessageRef {
-            mailbox: self.mailbox(),
-            id: envelope.id.clone(),
-        }
     }
 
     /// Asks for the message the reader waits for, unless a read is already on its way.
@@ -116,7 +110,7 @@ impl App {
         let Some(envelope) = self.list.current() else {
             return;
         };
-        let conversation = self.boxes.conversation(&self.mailbox(), envelope);
+        let conversation = self.boxes.conversation(&self.current_mailbox(), envelope);
         if conversation != self.opening.conversation {
             self.opening.conversation = conversation;
             self.show_conversation();
@@ -183,9 +177,10 @@ impl App {
         self.opening.shown_at = None;
         let unread = |envelope: &&Envelope| !envelope.has(Keyword::Seen);
         if let Some(envelope) = self.list.current().filter(unread) {
+            let message = self.place_of(&envelope.id);
             let selection = Selection {
-                mailbox: self.mailbox(),
-                ids: vec![envelope.id.clone()],
+                mailbox: message.mailbox,
+                ids: vec![message.id],
             };
             self.send_flag(FlagUpdate {
                 selection,
@@ -204,12 +199,12 @@ impl App {
     fn fetch_ahead(&mut self) {
         let coming = self.list.coming_up(self.settings.read.fetch_ahead).to_vec();
         for envelope in coming {
-            self.fetch(self.reference(&envelope), &envelope);
+            self.fetch(self.place_of(&envelope.id), &envelope);
         }
     }
 
     /// Fetches a message in the background, unless it is here or on its way.
-    fn fetch(&mut self, message: MessageRef, envelope: &Envelope) {
+    pub(super) fn fetch(&mut self, message: MessageRef, envelope: &Envelope) {
         if self.opening.ahead.contains(&message) || !self.boxes.lacks_message(envelope) {
             return;
         }

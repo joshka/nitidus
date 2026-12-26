@@ -31,7 +31,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 /// What each version of the file added to the one before; the last is what this build reads and
 /// writes. Rows belong to one account each. Journal numbers are never used again (`AUTOINCREMENT`):
 /// a run knows its errands by them long after they are crossed out.
-const VERSIONS: [&str; 2] = [
+const VERSIONS: [&str; 3] = [
     "
     CREATE TABLE mailboxes (
         account TEXT PRIMARY KEY,
@@ -88,6 +88,31 @@ const VERSIONS: [&str; 2] = [
         json TEXT NOT NULL,
         PRIMARY KEY (account, session)
     ) WITHOUT ROWID;
+",
+    // The index names messages by number, so they need one that lasts. What only HTML says is
+    // indexed when such a message is next kept.
+    "
+    CREATE TABLE numbered (
+        number INTEGER PRIMARY KEY,
+        account TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        json TEXT NOT NULL,
+        used INTEGER NOT NULL,
+        UNIQUE (account, message_id)
+    );
+    INSERT INTO numbered (account, message_id, json, used)
+        SELECT account, message_id, json, used FROM message;
+    DROP TABLE message;
+    ALTER TABLE numbered RENAME TO message;
+    CREATE INDEX message_used ON message (used);
+    CREATE VIRTUAL TABLE words USING fts5(
+        body,
+        content = '',
+        contentless_delete = 1,
+        tokenize = 'unicode61 remove_diacritics 2'
+    );
+    INSERT INTO words (rowid, body)
+        SELECT number, coalesce(json_extract(json, '$.text'), '') FROM message;
 ",
 ];
 
@@ -203,10 +228,18 @@ mod tests {
         let db = Connection::open(&path).expect("a database");
         db.execute_batch(&format!("{} PRAGMA user_version = 1", VERSIONS[0]))
             .expect("the first version");
+        let json = r#"{"id":"1","headers":{},"text":"A walrus."}"#;
+        db.execute(
+            "INSERT INTO message VALUES ('demo', 'a@x.test', ?, 1)",
+            [json],
+        )
+        .expect("a message");
         drop(db);
 
         let store = Store::open(&path, "demo").expect("a store");
 
         assert_eq!(store.people("a").expect("the new table"), []);
+        let found = store.saying("walrus").expect("the new index");
+        assert_eq!(found.into_iter().collect::<Vec<_>>(), ["a@x.test"]);
     }
 }

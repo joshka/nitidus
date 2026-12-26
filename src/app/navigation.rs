@@ -3,10 +3,11 @@
 
 use super::App;
 use super::action::{Action, FocusMove, General, ListAction};
+use super::everywhere::Marking;
 use super::keymap::Context;
 use super::overlay::{Overlay, PromptFor};
 use crate::mail::{MessageRef, Role};
-use crate::model::Query;
+use crate::model::{EVERYWHERE, Query};
 use crate::ui::envelope_list::{Keep, Subjects};
 use crate::ui::layout::PaneFocus;
 use crate::ui::movement::{Movement, Navigate};
@@ -54,6 +55,16 @@ impl Focus {
             | (FocusMove::Left, Self::Sidebar) => Self::Sidebar,
         }
     }
+}
+
+/// How much of the search shown has been typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Typed {
+    /// All of it.
+    Entered,
+
+    /// What there is of it so far.
+    SoFar,
 }
 
 impl App {
@@ -106,7 +117,7 @@ impl App {
         match action {
             ListAction::Open => self.open_in_reader(),
             ListAction::ToggleMark => self.mark_and_advance(),
-            ListAction::MarkAll => self.list.toggle_mark_all(),
+            ListAction::MarkAll => self.mark_all(),
             ListAction::MarkSimilar => self.pick_similar(),
             ListAction::NextMessage => self.step_message(Movement::Down),
             ListAction::PreviousMessage => self.step_message(Movement::Up),
@@ -120,20 +131,16 @@ impl App {
             .map_or_else(|| "INBOX".into(), |mailbox| mailbox.id.clone())
     }
 
-    /// Whether the open mailbox plays `role`.
+    /// Whether the mailbox acted on, the open one or the selected message's, plays `role`.
     pub(super) fn in_role(&self, role: Role) -> bool {
-        self.sidebar
-            .current()
-            .is_some_and(|mailbox| mailbox.role() == role)
+        let open = self.current_mailbox();
+        let mut mailboxes = self.sidebar.mailboxes().iter();
+        mailboxes.any(|mailbox| mailbox.id == open && mailbox.role() == role)
     }
 
     /// The selected message.
     pub(super) fn current_message(&self) -> Option<MessageRef> {
-        let id = self.list.current()?.id.clone();
-        Some(MessageRef {
-            mailbox: self.mailbox(),
-            id,
-        })
+        Some(self.place_of(&self.list.current()?.id))
     }
 
     /// Opens the sidebar's selected mailbox or view: what is kept of it at once, then what is new.
@@ -143,17 +150,15 @@ impl App {
     }
 
     /// Lists the open mailbox, narrowed to what `search` finds when given.
-    fn open_list(&mut self, search: Option<Query>) {
+    fn open_list(&mut self, mut search: Option<Query>) {
+        self.look_up(search.as_mut());
         let mailbox = self.mailbox();
-        let title = match (self.sidebar.view(), self.sidebar.current()) {
-            (Some(view), _) => view.name.clone(),
-            (None, Some(open)) => open.label().to_owned(),
-            (None, None) => mailbox.clone(),
-        };
+        let title = self.title_of(search.as_ref());
         let text = search.as_ref().map(|query| query.text().to_owned());
         self.search = search;
-        self.found_next = None;
-        self.boxes.close_search();
+        self.typed = Typed::Entered;
+        self.leave_search();
+        self.load_everywhere();
         self.close_message();
         self.list.open(title, text);
         self.opened = Some(mailbox);
@@ -161,6 +166,31 @@ impl App {
         self.check_open_mailbox();
         self.show_list_keeping(Keep::Top);
         self.search_backend();
+    }
+
+    /// What to call the list of the open mailbox or view, or of every mailbox for `search`.
+    fn title_of(&self, search: Option<&Query>) -> String {
+        match (self.sidebar.view(), self.sidebar.current()) {
+            (Some(view), _) => view.name.clone(),
+            (None, _) if search.is_some_and(Query::is_everywhere) => "All mailboxes".to_owned(),
+            (None, Some(open)) => open.label().to_owned(),
+            (None, None) => self.mailbox(),
+        }
+    }
+
+    /// Loads the copy of every mailbox when the search is for them all, and names them for the
+    /// list.
+    fn load_everywhere(&mut self) {
+        if !self.is_everywhere() {
+            return;
+        }
+        for mailbox in self.worth_keeping() {
+            self.boxes.load(&mailbox);
+        }
+        let labels = self.sidebar.mailboxes().iter();
+        self.list.places = labels
+            .map(|mailbox| (mailbox.id.clone(), mailbox.label().to_owned()))
+            .collect();
     }
 
     /// Opens the selected message and focuses the reader.
@@ -172,6 +202,9 @@ impl App {
     /// Marks the selected message and moves to the next.
     fn mark_and_advance(&mut self) {
         self.list.toggle_mark();
+        if std::mem::take(&mut self.marking) == Marking::EveryResult {
+            self.info("Marking by hand; what is still loading stays unmarked");
+        }
         self.move_focused(Movement::Down);
     }
 
@@ -286,6 +319,7 @@ impl App {
         } else if self.focus == Focus::Reader {
             self.set_focus(Focus::List);
         } else if self.list.has_marks() {
+            self.marking = Marking::ByHand;
             self.list.clear_marks();
         } else if self.search.take().is_some() {
             self.sidebar.close_view();
@@ -315,8 +349,18 @@ impl App {
 
     /// Asks what to search for, starting from the active search.
     pub(super) fn prompt_search(&mut self) {
-        let active = self.search.as_ref();
-        self.prompt_search_from(active.map_or_default(|query| query.text().to_owned()));
+        let active = self.search.as_ref().map_or_default(Query::text);
+        // Nothing but the scope: leave the cursor where the search goes.
+        let gap = if active == EVERYWHERE { " " } else { "" };
+        self.prompt_search_from(format!("{active}{gap}"));
+    }
+
+    /// Asks what to search every mailbox for, starting from the active search.
+    pub(super) fn prompt_search_everywhere(&mut self) {
+        let active = self.search.as_ref().map_or_default(Query::asked);
+        let text = format!("{EVERYWHERE} {active}");
+        self.preview_search(&text);
+        self.prompt_search_from(text);
     }
 
     /// Asks what to search for, starting from `text`.
@@ -329,10 +373,10 @@ impl App {
     }
 
     /// Narrows the list to what `text` finds so far in the copy at hand. Half a search that can't
-    /// be read leaves the list as it is. One about what messages say goes by senders and subjects
-    /// until it is entered and the backend answers it.
+    /// be read leaves the list as it is. One about what messages say goes by senders, subjects and
+    /// the messages kept here until it is entered and the backend answers it.
     pub(super) fn preview_search(&mut self, text: &str) {
-        let query = if text.is_empty() {
+        let mut query = if text.is_empty() {
             None
         } else {
             match Query::parse(text) {
@@ -340,17 +384,27 @@ impl App {
                 Err(_) => return,
             }
         };
-        self.boxes.close_search();
-        self.found_next = None;
+        self.look_up(query.as_mut());
+        self.typed = Typed::SoFar;
+        self.leave_search();
+        self.list.title = self.title_of(query.as_ref());
         self.list.search = query.as_ref().map(|query| query.text().to_owned());
         self.search = query;
+        self.load_everywhere();
         self.show_list_keeping(Keep::Top);
+    }
+
+    /// Finds what `query` looks for in the messages kept here.
+    fn look_up(&mut self, query: Option<&mut Query>) {
+        if let Some(query) = query {
+            let looked = query.look_up(&self.boxes.store);
+            self.boxes.settle(looked);
+        }
     }
 
     /// Goes back to the search shown `before` one was typed.
     pub(super) fn end_preview(&mut self, before: Option<Query>) {
-        let text = |query: &Option<Query>| query.as_ref().map(|query| query.text().to_owned());
-        if text(&self.search) != text(&before) {
+        if self.typed == Typed::SoFar {
             self.open_list(before);
         }
     }

@@ -59,11 +59,14 @@ nitidus demo             # a fake Maildir account, no login needed
   even after that. What had not gone out when nitidus stopped is finished by the next run.
 - Later: hide a message until this evening, Monday or any time you type (`w`). Only nitidus knows
   about it; other mail clients still show the message.
+- Search: narrows as you type, by sender, subject, date or what messages say. `\` searches every
+  mailbox, and `V` marks every result to act on, loading those still to come.
 - Views and rules: keep a search in the sidebar (`v`), and have new mail filed by rules made from a
   message (`M`).
-- Writing: compose, reply, reply all, forward and reopen drafts in `$EDITOR`, with recipients
-  completed from the people you write to. Then review, attach files, and send, send later or save.
-  Sending goes through Himalaya (SMTP, JMAP, Gmail, Graph). A draft being written survives a crash.
+- Writing: a quick reply typed under the message (`Q`), or compose, reply, reply all, forward and
+  reopen drafts in `$EDITOR`, with recipients completed from the people you write to. Then review,
+  attach files, and send, send later or save. Sending goes through Himalaya (SMTP, JMAP, Gmail,
+  Graph). A draft being written survives a crash.
 - Every command by name (`:`), and the mouse for clicking and scrolling.
 - Themes: dark and light (`--theme`), with text contrast checked by a test.
 
@@ -83,6 +86,7 @@ nitidus demo             # a fake Maildir account, no login needed
 | `M` `X`                           | make a rule from this message, run the rules here                       |
 | `x` (or `space`), `V`, `*`        | mark, mark all, mark messages like this                                 |
 | `c`, `r` `R`, `F`, `e`            | compose, reply / reply all, forward, edit a draft                       |
+| `Q`                               | quick reply: `ctrl-s` sends, `ctrl-o` opens the editor, `esc` reviews   |
 | `O`                               | drafts waiting to be sent                                               |
 | `E`, `ctrl-f`                     | the whole conversation, find in the message                             |
 | `J` `K`, `ctrl-d` `ctrl-u`        | scroll the message from the list, by lines or pages                     |
@@ -91,6 +95,7 @@ nitidus demo             # a fake Maildir account, no login needed
 | `o` `S`                           | open / save attachments                                                 |
 | `L` `1`–`9` `B` `H`               | links, open one by number, open HTML in a browser, message source       |
 | `/`, `v`                          | search (`from:ada is:unread has:attachment date:2d`), keep it as a view |
+| `\`, or `in:all` in a search      | search every mailbox but spam and trash                                 |
 | `ctrl-r`, `T`, `C`, `b` `z`, `t`  | refresh, threads, compact, bundles, unfold one, tidy subjects           |
 | `W`, `Z`, `i`                     | reader below or beside, one pane alone, one message at a time           |
 | `n` `R` `D` (mailbox pane)        | new, rename, delete mailbox                                             |
@@ -136,6 +141,7 @@ seconds = 5
 [sync]
 check-every = 30          # seconds
 limit = 10000             # newest messages kept per mailbox; searches reach the rest
+keep = 100                # newest messages of each mailbox fetched to read offline
 
 [notify]
 new-mail = true           # only while another window is in front

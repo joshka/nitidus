@@ -184,6 +184,11 @@ impl Draft {
         }
     }
 
+    /// Puts `words` before the signature and quote the draft starts with.
+    pub fn begin_with(&mut self, words: &str) {
+        self.body = format!("{words}\n\n{}", self.body.trim_start_matches('\n'));
+    }
+
     /// What stops the draft from being sent, if anything.
     pub fn problem(&self) -> Option<String> {
         let mut recipients = self.to.iter().chain(&self.cc).chain(&self.bcc).peekable();

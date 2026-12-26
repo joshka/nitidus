@@ -126,6 +126,9 @@ pub struct SyncSettings {
 
     /// The most messages listed per mailbox, newest first; searches reach the rest.
     pub limit: usize,
+
+    /// How many of each mailbox's newest messages are fetched to be read offline.
+    pub keep: usize,
 }
 
 /// How new mail is announced while another window is in front.
@@ -234,6 +237,7 @@ impl Default for SyncSettings {
         Self {
             check_every: 30,
             limit: 10_000,
+            keep: 100,
         }
     }
 }
