@@ -1,4 +1,4 @@
-# Configuration for jactionlint; its schema comes from `jactionlint --print-config-schema`.
+# Configuration for arbitre; its schema comes from `arbitre --print-config-schema`.
 
 # Local workspaces and scratch files, which may hold other repositories.
 paths:

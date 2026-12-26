@@ -7,3 +7,5 @@ extend-exclude = ["target", "work", "tmp"]
 # The Rust TUI library this is built on.
 Ratatui = "Ratatui"
 ratatui = "ratatui"
+# The workflow linter, named after the French for referee.
+arbitre = "arbitre"
