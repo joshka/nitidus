@@ -1,11 +1,11 @@
-//! The mouse: a click selects what is under it, the wheel moves through the pane it is over.
+//! The mouse: a click selects what is under it, the wheel scrolls the pane it is over.
 
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 
 use super::App;
 use super::navigation::Focus;
-use crate::ui::movement::{Movement, Navigate};
+use crate::ui::movement::Movement;
 
 /// Where each pane was last drawn, empty while it isn't.
 #[derive(Clone, Copy, Debug, Default)]
@@ -70,15 +70,20 @@ impl App {
         }
     }
 
-    /// Moves through the pane under the pointer, wherever the focus is.
+    /// Scrolls the pane under the pointer, wherever the focus is. The list scrolls under its
+    /// selection: moving that instead would send it against the fingers, opening every message on
+    /// its way.
     fn wheel(&mut self, position: Position, movement: Movement) {
         if self.drafting.navigate(movement) {
             return;
         }
         match self.panes.at(position) {
-            Some(Focus::List) if self.list.navigate(movement) => self.open_current(),
+            Some(Focus::List) => {
+                self.list.scroll(movement);
+                self.find_more_if_near_end();
+            }
             Some(Focus::Reader) => self.reader.nudge(movement),
-            Some(Focus::Sidebar | Focus::List) | None => {}
+            Some(Focus::Sidebar) | None => {}
         }
     }
 }
@@ -89,9 +94,10 @@ mod tests {
     use ratatui::backend::TestBackend;
     use ratatui::crossterm::event::KeyModifiers;
 
-    use super::super::tests::{app, settle};
+    use super::super::tests::{app, press, settle};
     use super::*;
     use crate::mail::Role;
+    use crate::ui::test_support::text;
 
     /// The app drawn once, so its panes have places.
     fn drawn() -> (tempfile::TempDir, App) {
@@ -136,13 +142,43 @@ mod tests {
     }
 
     #[test]
-    fn the_wheel_moves_the_pane_under_the_pointer_and_leaves_the_focus() {
+    fn the_wheel_slides_the_list_under_its_selection_until_a_key_is_pressed() {
         let (_dir, mut app) = drawn();
+        let ada = |app: &mut App| {
+            let mut terminal = Terminal::new(TestBackend::new(120, 30)).expect("a test terminal");
+            terminal.draw(|frame| app.render(frame)).expect("a frame");
+            text(terminal.backend().buffer()).contains("Ada Lovelace  ")
+        };
+        let selected = app.list.current().map(|e| e.id.clone());
 
-        mouse(&mut app, MouseEventKind::ScrollDown, 40, 5);
-        let moved = !app.list.at_top();
-        mouse(&mut app, MouseEventKind::ScrollDown, 40, 25);
+        for _ in 0..5 {
+            mouse(&mut app, MouseEventKind::ScrollDown, 40, 5);
+        }
+        let scrolled = (ada(&mut app), app.list.current().map(|e| e.id.clone()));
+        press(&mut app, "k");
 
-        assert_eq!((moved, app.focus), (true, Focus::List));
+        assert_eq!(scrolled, (false, selected));
+        assert!(ada(&mut app), "a key brings the selection back");
+    }
+
+    #[test]
+    fn scrolling_past_either_end_stops_there() {
+        let (_dir, mut app) = drawn();
+        let first = app.list.current().map(|e| e.id.clone());
+
+        mouse(&mut app, MouseEventKind::ScrollUp, 40, 5);
+        for _ in 0..1000 {
+            app.list.scroll(Movement::Down);
+        }
+        let end = app.list.near_end();
+        for _ in 0..1000 {
+            app.list.scroll(Movement::Up);
+        }
+        mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 40, 3);
+
+        assert_eq!(
+            (end, app.list.current().map(|e| e.id.clone())),
+            (true, first)
+        );
     }
 }

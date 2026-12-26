@@ -82,6 +82,12 @@ pub enum General {
     /// Unfold the selected bundle, or fold it again.
     ToggleFold,
 
+    /// Wrap messages to the reading width, or to the whole pane.
+    ToggleWidth,
+
+    /// Keep the sidebar in view, or only while it has the keys.
+    ToggleSidebar,
+
     /// Show the focused pane alone, or every pane again.
     ToggleZoom,
 

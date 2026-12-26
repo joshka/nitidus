@@ -2,15 +2,16 @@
 //! view, a sticky band, and a thin scrollbar.
 
 use ratatui::prelude::*;
-use ratatui::widgets::Widget;
+use ratatui::widgets::{Clear, Widget};
 
 use super::layout::{Banding, Density, ListLayout, Paging};
 use super::row::{Row, RowState, Shape};
-use super::{EnvelopeList, Extent, Loading};
+use super::{EnvelopeList, Extent, InView, Loading};
 use crate::mail::Envelope;
 use crate::model::row_parts;
 use crate::ui::dates::Section;
 use crate::ui::layout::{Emphasis, Placeholder, below, cells, line};
+use crate::ui::movement::Movement;
 use crate::ui::theme;
 
 /// Lines above the rows: a gap, the header, and another gap.
@@ -31,7 +32,12 @@ impl Widget for &mut EnvelopeList {
             return;
         }
         let layout = self.layout();
-        self.offset = layout.scroll_to(self.selected, self.offset, usize::from(body.height));
+        self.height = usize::from(body.height);
+        self.offset = if self.keeps == InView::Rows {
+            self.offset.min(layout.total.saturating_sub(self.height))
+        } else {
+            layout.scroll_to(self.selected, self.offset, self.height)
+        };
         let view = Viewport {
             area: body,
             offset: self.offset,
@@ -139,6 +145,19 @@ impl EnvelopeList {
         notes
     }
 
+    /// Scrolls the rows a line and leaves the selection on its message, as a page scrolls.
+    pub fn scroll(&mut self, movement: Movement) {
+        let last = self.layout().total.saturating_sub(self.height);
+        let offset = movement.scroll(cells(self.offset), cells(self.height));
+        self.offset = usize::from(offset).min(last);
+        self.keeps = InView::Rows;
+    }
+
+    /// Whether the last rows are in view.
+    pub(super) fn shows_end(&self) -> bool {
+        self.offset + self.height >= self.layout().total
+    }
+
     /// Selects the message drawn at `row` of the list, answering whether that changed the
     /// selection.
     pub fn click(&mut self, row: u16) -> bool {
@@ -147,6 +166,7 @@ impl EnvelopeList {
             return false;
         };
         let under = self.layout().row_at(self.offset + usize::from(line));
+        self.follow();
         under.is_some_and(|index| std::mem::replace(&mut self.selected, index) != index)
     }
 
@@ -241,6 +261,7 @@ impl EnvelopeList {
 /// A date band.
 fn render_band(section: Section, area: Rect, buf: &mut Buffer) {
     let t = theme();
+    Clear.render(area, buf);
     buf.set_style(area, Style::new().bg(t.band));
     let label = Style::new().fg(t.faint).add_modifier(Modifier::BOLD);
     Line::styled(format!("  {}", section.label()), label).render(area, buf);
@@ -276,7 +297,7 @@ mod tests {
     use super::*;
     use crate::mail::fixtures::envelope;
     use crate::ui::layout::PaneFocus;
-    use crate::ui::movement::{Movement, Navigate};
+    use crate::ui::movement::Navigate;
     use crate::ui::test_support::render;
 
     fn list() -> EnvelopeList {
@@ -360,6 +381,24 @@ mod tests {
             Grace            Compiler meeting         ★ 2020-01-08
             Ken              Trusting trust             2020-01-07
         ");
+    }
+
+    #[test]
+    fn the_band_stuck_to_the_top_covers_the_row_under_it() {
+        let mut list = list();
+        list.toggle_compact();
+        render(60, 6, |area, buf| list.render(area, buf));
+
+        list.scroll(Movement::Down);
+        let screen = render(60, 6, |area, buf| list.render(area, buf));
+
+        assert_eq!(
+            screen
+                .lines()
+                .nth(3)
+                .map(|row| row.trim_end_matches(['▕', ' '])),
+            Some("  Older")
+        );
     }
 
     #[test]

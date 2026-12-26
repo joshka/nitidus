@@ -1,6 +1,7 @@
 //! The threads requests run on, each with a mail session of its own.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::thread;
 use std::time::Duration;
 
@@ -40,6 +41,10 @@ type Job = (Ticket, Request);
 /// A response on its way back, with the ticket of the request it answers.
 pub type Answer = (Ticket, Response);
 
+/// Whose turn it is with mail kept in files. Maildir keeps a message's flags in its file name, so a
+/// listing that walks the folder while a flag changes can miss the message altogether.
+type Turn = Arc<RwLock<()>>;
+
 /// The sending ends of the lanes.
 pub struct Lanes {
     /// See [`Lane::Read`].
@@ -55,8 +60,9 @@ pub struct Lanes {
 impl Lanes {
     /// Starts every lane over `spec`, answering into `outbox`.
     pub fn open(spec: &AccountSpec, outbox: &Sender<Answer>) -> Self {
-        let client = || MailClient::new(spec.config.clone(), spec.account.clone());
-        let lane = |client| open_lane(client, outbox.clone());
+        let client = || MailClient::new(spec.accounts.clone(), spec.account.clone());
+        let turn = Turn::default();
+        let lane = |client| open_lane(client, Arc::clone(&turn), outbox.clone());
         Self {
             reads: lane(client().for_reading()),
             writes: lane(client()),
@@ -76,20 +82,21 @@ impl Lanes {
 }
 
 /// Starts one lane's thread, answering the end requests go in at.
-fn open_lane(client: MailClient, outbox: Sender<Answer>) -> Sender<Job> {
+fn open_lane(client: MailClient, turn: Turn, outbox: Sender<Answer>) -> Sender<Job> {
     let (jobs, inbox) = mpsc::channel();
-    thread::spawn(move || serve(client, &inbox, &outbox));
+    thread::spawn(move || serve(client, &turn, &inbox, &outbox));
     jobs
 }
 
 /// Answers requests until the app hangs up, keeping a connection already made alive when idle.
-fn serve(mut client: MailClient, inbox: &Receiver<Job>, outbox: &Sender<Answer>) {
+fn serve(mut client: MailClient, turn: &Turn, inbox: &Receiver<Job>, outbox: &Sender<Answer>) {
     let mut connected = false;
     loop {
         let carry_on = match inbox.recv_timeout(KEEP_ALIVE_AFTER) {
             Ok((ticket, request)) => {
                 connected = true;
-                outbox.send((ticket, request.run(&mut client))).is_ok()
+                let response = run_in_turn(request, &mut client, turn);
+                outbox.send((ticket, response)).is_ok()
             }
             Err(RecvTimeoutError::Timeout) if connected => keep_alive(&mut client),
             Err(RecvTimeoutError::Timeout) => true,
@@ -98,6 +105,20 @@ fn serve(mut client: MailClient, inbox: &Receiver<Job>, outbox: &Sender<Answer>)
         if !carry_on {
             return;
         }
+    }
+}
+
+/// Runs `request`. Where mail is kept in files, one that rewrites them runs alone.
+fn run_in_turn(request: Request, client: &mut MailClient, turn: &Turn) -> Response {
+    if !client.keeps_files() {
+        return request.run(client);
+    }
+    if request.rewrites() {
+        let _alone = turn.write().unwrap_or_else(PoisonError::into_inner);
+        request.run(client)
+    } else {
+        let _with_others = turn.read().unwrap_or_else(PoisonError::into_inner);
+        request.run(client)
     }
 }
 

@@ -536,7 +536,7 @@ fn unmark(marks: &[Mark]) -> Vec<Mark> {
 #[cfg(test)]
 mod tests {
     use super::super::action::ComposeAction;
-    use super::super::tests::{app, press, settings, settle, spec};
+    use super::super::tests::{app, press, settings, settle, spec_of};
     use super::*;
     use crate::app::compose::Drafting;
     use crate::app::notice::Notice;
@@ -561,7 +561,7 @@ mod tests {
 
     /// The app on the same accounts after this run ended without a goodbye.
     fn crash(app: App) -> App {
-        let spec = spec(app.config[0].clone());
+        let spec = spec_of(&app);
         drop(app);
         let mut app = App::new(&spec, settings(), None);
         settle(&mut app);

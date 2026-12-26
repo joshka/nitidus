@@ -11,7 +11,8 @@ use crate::ui::theme::{self, Theme};
 #[derive(Debug, Parser)]
 #[command(version, about)]
 pub struct Cli {
-    /// A Himalaya configuration file (repeatable); Himalaya's default otherwise.
+    /// A Himalaya configuration file (repeatable), read instead of the accounts in nitidus's
+    /// settings.
     #[arg(short, long = "config", value_name = "FILE")]
     pub config: Vec<PathBuf>,
 

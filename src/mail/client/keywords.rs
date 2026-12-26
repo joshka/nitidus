@@ -2,7 +2,6 @@
 //! commands of the backend itself.
 
 use anyhow::{Result, bail};
-use himalaya::cli::resolve_account;
 use himalaya::unified::backend::Backend;
 use himalaya::unified::capability::Resolution;
 
@@ -25,10 +24,16 @@ impl MailClient {
         Ok(Receipt::default())
     }
 
+    /// Whether the account's mail is files, which a listing walks while a write renames them.
+    pub fn keeps_files(&self) -> bool {
+        let storage = self.storage().ok().flatten();
+        matches!(storage, Some(Backend::Maildir | Backend::Mbox))
+    }
+
     /// The backend the ids of this account belong to.
     fn storage(&self) -> Result<Option<Backend>> {
         let account = &self.session.account;
-        let (_, name, config) = resolve_account(account.config_paths, account.name)?;
+        let (_, name, config) = self.accounts.resolve(account.name)?;
         Ok(Resolution::of(&name, &config, account.backend).storage)
     }
 

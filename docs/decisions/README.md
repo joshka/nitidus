@@ -13,5 +13,5 @@ mail, how it is checked, or how it builds. Add one when a choice would surprise 
    crates while they are younger than seven days.
 1. [A local copy of the mail](0005-local-copy.md): SQLite holds listings, messages and a journal of
    writes, so the screen never waits and a crash loses nothing.
-1. [A settings file of its own](0006-settings-file.md): not a table in Himalaya's config, which
-   refuses keys it doesn't know.
+1. [A settings file of its own](0006-settings-file.md): accounts and settings together, not a table
+   in Himalaya's config, which refuses keys it doesn't know.

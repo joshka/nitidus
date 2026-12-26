@@ -1,9 +1,11 @@
 //! The mail side: Himalaya's own commands, run in-process over one session.
 //!
-//! nitidus couples to Himalaya's versioned `--json` output, never its Rust types: each operation
-//! builds an argv, Himalaya's clap grammar parses it, and the printed JSON is decoded into the
-//! small types of this module. See `docs/conventions/mail.md`.
+//! nitidus couples to Himalaya's versioned `--json` output rather than its Rust types, which only
+//! [`accounts`] uses for more than the odd value: each operation builds an argv, Himalaya's clap
+//! grammar parses it, and the printed JSON is decoded into the small types of this module. See
+//! `docs/conventions/mail.md`.
 
+mod accounts;
 mod client;
 mod draft;
 mod envelope;
@@ -26,6 +28,7 @@ mod pimdir_tests;
 #[cfg(test)]
 mod tests;
 
+pub use accounts::{Accounts, OwnAccounts};
 pub use client::MailClient;
 pub use draft::{ComposeKind, Draft, ReplyScope, Submit, Template, split_addresses};
 pub use envelope::{

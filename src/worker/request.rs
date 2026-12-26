@@ -200,6 +200,11 @@ impl Request {
         }
     }
 
+    /// Whether it changes messages where they are kept. Sending adds one, and may wait on a server.
+    pub fn rewrites(&self) -> bool {
+        self.lane() == Lane::Write && !matches!(self, Self::Submit(..))
+    }
+
     /// Runs the request over the session and answers it.
     pub fn run(self, client: &mut MailClient) -> Response {
         match self {

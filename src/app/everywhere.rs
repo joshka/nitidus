@@ -328,6 +328,9 @@ mod tests {
         let open = app.current_message().expect("a message");
         assert_eq!(open.mailbox, archive);
         assert!(!open.id.contains('\u{1f}'));
+        press(&mut app, "HH");
+        let still_needs_reading = app.reader.toggle_source();
+        assert!(!still_needs_reading, "the source arrived");
     }
 
     #[test]

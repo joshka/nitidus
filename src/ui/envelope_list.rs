@@ -34,6 +34,12 @@ pub struct EnvelopeList {
     /// The first line drawn, in the layout's lines.
     offset: usize,
 
+    /// How many lines of rows were last drawn.
+    height: usize,
+
+    /// What stays in view.
+    keeps: InView,
+
     /// Whether keys move the list's selection.
     pub focus: PaneFocus,
 
@@ -79,6 +85,17 @@ pub enum Keep {
 
     /// To the first row.
     Top,
+}
+
+/// What stays in view as the list changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum InView {
+    /// The selection.
+    #[default]
+    Selection,
+
+    /// The rows scrolled to by themselves; the selection may be out of view.
+    Rows,
 }
 
 /// How subjects are shown.
@@ -162,9 +179,16 @@ impl EnvelopeList {
         self.selected == 0
     }
 
-    /// Whether the selection is within a few rows of the end, where the next page should load.
+    /// Whether the selection or the rows in view are close to the end, where the next page should
+    /// load.
     pub fn near_end(&self) -> bool {
         self.selected + 6 >= self.envelopes.len()
+            || (self.keeps == InView::Rows && self.shows_end())
+    }
+
+    /// Brings the selection back into view, after the rows were scrolled by themselves.
+    pub fn follow(&mut self) {
+        self.keeps = InView::Selection;
     }
 
     /// Starts on another mailbox or search titled `title`, forgetting marks and folds.
@@ -196,6 +220,7 @@ impl EnvelopeList {
         self.selected = 0;
         if keep == Keep::Top {
             self.offset = 0;
+            self.keeps = InView::Selection;
         }
         self.arrange(survivor);
     }

@@ -28,6 +28,7 @@ use clap::Parser;
 
 use crate::cli::{Cli, CliCommand, DemoArgs};
 use crate::demo::{Demo, Store};
+use crate::mail::Accounts;
 use crate::settings::Settings;
 use crate::worker::AccountSpec;
 
@@ -36,18 +37,26 @@ fn main() -> Result<()> {
     match cli.command {
         Some(CliCommand::Demo(ref args)) => run_demo(&cli, args),
         None => {
-            let path = cli.settings.clone().unwrap_or_else(Settings::default_path);
-            let settings = Settings::load(&path)?;
-            run(&configured(&cli).named(), settings, &cli)
+            let settings = own_settings(&cli)?;
+            run(&configured(&cli, &settings).named(), settings, &cli)
         }
-        Some(CliCommand::Send) => send(&configured(&cli)),
+        Some(CliCommand::Send) => {
+            let settings = own_settings(&cli)?;
+            send(&configured(&cli, &settings))
+        }
     }
 }
 
+/// The user's settings.
+fn own_settings(cli: &Cli) -> Result<Settings> {
+    let path = cli.settings.clone().unwrap_or_else(Settings::default_path);
+    Settings::load(&path)
+}
+
 /// The account the command line names, with the user's own database.
-fn configured(cli: &Cli) -> AccountSpec {
+fn configured(cli: &Cli, settings: &Settings) -> AccountSpec {
     AccountSpec {
-        config: cli.config.clone(),
+        accounts: Accounts::Files(cli.config.clone()).with_own(&settings.accounts),
         account: cli.account.clone(),
         database: Some(settings::default_database()),
     }

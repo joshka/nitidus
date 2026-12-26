@@ -2,6 +2,12 @@
 
 - Tell panels apart by background tint, not borders. Box-drawing lines cost a row or column each and
   make a dense screen busy; a tint separates without using space.
+- Keep the list and the reader at 1.18:1 or more apart: they meet with no line or gap between them.
+  Where the reader sits under one-line rows, its subject is a bar in the `chip` tint. The theme test
+  checks both.
+- Dim the screen behind a floating panel (`Backdrop`), except the status bar, whose hints are for
+  the panel. The quick reply doesn't dim, since the message above it is read while answering, and
+  nor do the hints for a second key, which would make the screen flash on every `gg`.
 - Show selection, marks, and focus with a filled background and a one-cell accent edge, never by
   reversing colors or adding brackets.
 - Name colors by role in `src/ui/theme.rs` (`dim`, `faint`, `accent`, `selected`). Components never

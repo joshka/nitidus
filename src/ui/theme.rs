@@ -61,48 +61,53 @@ pub struct Theme {
 
     /// Date bands and the scrollbar track.
     pub band: Color,
+
+    /// What the screen fades into behind a floating panel; never a surface of its own.
+    pub backdrop: Color,
 }
 
 /// The default palette.
 pub const DARK: Theme = Theme {
-    bg: Color::Rgb(0x1a, 0x1b, 0x26),
-    sidebar: Color::Rgb(0x13, 0x14, 0x1c),
-    reader: Color::Rgb(0x1f, 0x22, 0x33),
-    header: Color::Rgb(0x26, 0x2a, 0x40),
-    bar: Color::Rgb(0x13, 0x14, 0x1c),
+    bg: Color::Rgb(0x16, 0x17, 0x1f),
+    sidebar: Color::Rgb(0x10, 0x11, 0x18),
+    reader: Color::Rgb(0x26, 0x2a, 0x3d),
+    header: Color::Rgb(0x30, 0x35, 0x4d),
+    bar: Color::Rgb(0x10, 0x11, 0x18),
     selected: Color::Rgb(0x2e, 0x3c, 0x64),
     selected_dim: Color::Rgb(0x26, 0x2b, 0x40),
     fg: Color::Rgb(0xc0, 0xca, 0xf5),
-    dim: Color::Rgb(0xa0, 0xa8, 0xd0),
-    faint: Color::Rgb(0x78, 0x80, 0xa8),
+    dim: Color::Rgb(0xa9, 0xb1, 0xd8),
+    faint: Color::Rgb(0x80, 0x88, 0xb0),
     accent: Color::Rgb(0x7a, 0xa2, 0xf7),
     unread: Color::Rgb(0x7d, 0xcf, 0xff),
     flagged: Color::Rgb(0xff, 0x9e, 0x64),
     error: Color::Rgb(0xf7, 0x76, 0x8e),
     ok: Color::Rgb(0x9e, 0xce, 0x6a),
-    chip: Color::Rgb(0x34, 0x3a, 0x58),
-    band: Color::Rgb(0x21, 0x23, 0x33),
+    chip: Color::Rgb(0x3b, 0x42, 0x63),
+    band: Color::Rgb(0x1f, 0x21, 0x2e),
+    backdrop: Color::Rgb(0x0b, 0x0c, 0x11),
 };
 
 /// The palette for light terminals.
 pub const LIGHT: Theme = Theme {
-    bg: Color::Rgb(0xfa, 0xfa, 0xfc),
-    sidebar: Color::Rgb(0xee, 0xef, 0xf4),
+    bg: Color::Rgb(0xe9, 0xeb, 0xf2),
+    sidebar: Color::Rgb(0xdf, 0xe2, 0xeb),
     reader: Color::Rgb(0xff, 0xff, 0xff),
-    header: Color::Rgb(0xe8, 0xeb, 0xf5),
-    bar: Color::Rgb(0xe4, 0xe6, 0xee),
-    selected: Color::Rgb(0xd4, 0xdd, 0xf7),
-    selected_dim: Color::Rgb(0xe2, 0xe5, 0xef),
+    header: Color::Rgb(0xdf, 0xe4, 0xf3),
+    bar: Color::Rgb(0xd5, 0xd9, 0xe5),
+    selected: Color::Rgb(0xbc, 0xcb, 0xf4),
+    selected_dim: Color::Rgb(0xca, 0xd0, 0xe3),
     fg: Color::Rgb(0x1f, 0x23, 0x35),
     dim: Color::Rgb(0x4a, 0x50, 0x68),
-    faint: Color::Rgb(0x6b, 0x70, 0x88),
+    faint: Color::Rgb(0x63, 0x68, 0x80),
     accent: Color::Rgb(0x2e, 0x5c, 0xd6),
-    unread: Color::Rgb(0x0b, 0x5c, 0x9e),
+    unread: Color::Rgb(0x0a, 0x52, 0x8c),
     flagged: Color::Rgb(0xb4, 0x4c, 0x00),
     error: Color::Rgb(0xc0, 0x1c, 0x3c),
     ok: Color::Rgb(0x2b, 0x7a, 0x1e),
-    chip: Color::Rgb(0xd8, 0xdc, 0xea),
-    band: Color::Rgb(0xf0, 0xf1, 0xf6),
+    chip: Color::Rgb(0xc2, 0xc8, 0xde),
+    band: Color::Rgb(0xdd, 0xe1, 0xeb),
+    backdrop: Color::Rgb(0x9a, 0xa0, 0xb4),
 };
 
 // Per thread, as only the screen's thread draws and tests must not share it.
@@ -137,6 +142,9 @@ mod tests {
 
     /// The WCAG ratio glyphs, accents and `faint` labels need.
     const GLYPHS: f64 = 3.0;
+
+    /// The ratio between the list and the reader, which meet with nothing drawn between them.
+    const PANES: f64 = 1.18;
 
     /// The WCAG relative luminance of an RGB color.
     fn luminance(color: Color) -> f64 {
@@ -199,5 +207,13 @@ mod tests {
     fn both_palettes_keep_text_readable() {
         assert_eq!(contrast_failures(DARK), Vec::<String>::new());
         assert_eq!(contrast_failures(LIGHT), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_reader_stands_apart_from_the_list() {
+        for t in [DARK, LIGHT] {
+            let ratios = [ratio(t.reader, t.bg), ratio(t.chip, t.bg)];
+            assert!(ratios.iter().all(|&found| found >= PANES), "{ratios:?}");
+        }
     }
 }

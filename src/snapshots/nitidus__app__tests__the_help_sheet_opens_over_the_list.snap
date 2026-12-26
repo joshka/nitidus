@@ -4,31 +4,31 @@ expression: screen
 ---
  nitidus   demo  ›  INBOX
 
-  MAILBOXES    Move around                                  Write                                                      ▕
-                    j k   next / previous                          c   compose                                         ▕
-  ↓ INBOX        home G   first / last (also g g)                r R   reply / reply all                               ▕
-  ✎ Drafts      tab h l   switch pane                              Q   quick reply                                     ▕
-  ↑ Sent          enter   open                                     F   forward                                         ▕
-  ▤ Archive           g   go to…                                   e   edit draft                           grounds    ▕
-  ! Spam              :   find a command                           O   waiting to be sent                              ▕
-  ✕ Trash             i   one message at a time                                                             Rust       ▕
-                    esc   back / clear                      Read                                                       ▕
-  VIEWS             n p   next / prev (reader)                   J K   scroll from the list                            ▕
-                                                                 o S   open / save attachments                         ▕
-  ⌕ Later      Messages                                            E   whole conversation                              ▕
-  ⌕ Unread          s f   toggle read / flag                  ctrl-f   find in the message
-  ⌕ Flagged       a d !   archive / delete / spam                L B   links / open in browser
-  ⌕ Files             w   hide until later                       1 9   first … ninth link
-  ⌕ Failing         M X   make a rule / run rules                . U   copy code or open page / unsubscri
-  ⌕ Last 2 d          u   undo                                   H Y   source / copy part to clipboard
-                    m y   move / copy to…
-                    x V   mark / mark all                   Mailboxes
-                      *   mark messages like this                  /   search
-                      T   thread view                              \   search every mailbox
-                      C   compact rows                             v   save search as a view
-                    W Z   reader place / pane alone           ctrl-r   refresh
-                      t   tidy / full subjects                 n R D   new / rename / delete
-                      z   unfold / fold bundle                     A   switch account
-  ● demo              b   bundle notifications                     q   quit
+  MAILBOXES    Move around                                  Read                                                       ▕
+                    j k   next / previous                        J K   scroll from the list                            ▕
+  ↓ INBOX        home G   first / last (also g g)                o S   open / save attachments                         ▕
+  ✎ Drafts      tab h l   switch pane                              E   whole conversation                              ▕
+  ↑ Sent          enter   open                                ctrl-f   find in the message                             ▕
+  ▤ Archive           g   go to…                                   =   reading width / whole pane           grounds    ▕
+  ! Spam              :   find a command                         L B   links / open in browser                         ▕
+  ✕ Trash             i   one message at a time                  1 9   first … ninth link                   Rust       ▕
+                    esc   back / clear                           . U   copy code or open page / unsubscri              ▕
+  VIEWS             n p   next / prev (reader)                   H Y   source / copy part to clipboard                 ▕
+                                                                                                                       ▕
+  ⌕ Later      Messages                                     Mailboxes                                                  ▕
+  ⌕ Unread          s f   toggle read / flag                       /   search
+  ⌕ Flagged       a d !   archive / delete / spam                  \   search every mailbox
+  ⌕ Files             w   hide until later                         v   save search as a view
+  ⌕ Failing         M X   make a rule / run rules             ctrl-r   refresh
+  ⌕ Last 2 d          u   undo                                 n R D   new / rename / delete
+                    m y   move / copy to…                          A   switch account
+                    x V   mark / mark all                          q   quit
+                      *   mark messages like this
+                      T   thread view
+                      C   compact rows
+                  W Z |   reader place / alone / sidebar
+                      t   tidy / full subjects
+                      z   unfold / fold bundle
+  ● demo              b   bundle notifications
 
   j/k  move   c  compose   r  reply   x  mark   a  archive   d  delete   w  later   m  move   /  search   ?  help

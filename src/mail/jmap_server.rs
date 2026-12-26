@@ -64,6 +64,11 @@ impl JmapServer {
         MailClient::new(vec![self.dir.path().join("config.toml")], None)
     }
 
+    /// The account on it as a config file has it.
+    pub fn config(&self) -> String {
+        std::fs::read_to_string(self.dir.path().join("config.toml")).expect("the config")
+    }
+
     /// How often `method` was called.
     pub fn called(&self, method: &str) -> usize {
         let calls = self.calls.lock().unwrap_or_else(PoisonError::into_inner);

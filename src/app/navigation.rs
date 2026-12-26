@@ -8,10 +8,12 @@ use super::keymap::Context;
 use super::overlay::{Overlay, PromptFor};
 use crate::mail::{MessageRef, Role};
 use crate::model::{EVERYWHERE, Query};
+use crate::settings::SidebarPlace;
 use crate::ui::envelope_list::{Keep, Subjects};
 use crate::ui::layout::PaneFocus;
 use crate::ui::movement::{Movement, Navigate};
 use crate::ui::overlay::{Picker, Prompt};
+use crate::ui::reader::Measure;
 use crate::ui::sidebar::View;
 
 /// The search prompt's hint: the pimdir query language, by example.
@@ -258,6 +260,29 @@ impl App {
         });
     }
 
+    /// Wraps messages to the reading width, or to the whole pane, as wide tables like.
+    pub(super) fn toggle_width(&mut self) {
+        let (measure, said) = match self.measure {
+            Measure::Set => (Measure::Pane, "Messages as wide as the pane"),
+            Measure::Pane => (Measure::Set, "Messages at reading width"),
+        };
+        self.measure = measure;
+        self.info(said);
+    }
+
+    /// Keeps the sidebar in view, or only while it has the keys.
+    pub(super) fn toggle_sidebar(&mut self) {
+        let (place, said) = match self.sidebar_place {
+            SidebarPlace::Shown => (SidebarPlace::WhenUsed, "Sidebar hidden until you go to it"),
+            SidebarPlace::WhenUsed => (SidebarPlace::Shown, "Sidebar always there"),
+        };
+        self.sidebar_place = place;
+        if place == SidebarPlace::WhenUsed && self.focus == Focus::Sidebar {
+            self.set_focus(Focus::List);
+        }
+        self.info(said);
+    }
+
     /// Shows the focused pane alone, or every pane again.
     pub(super) fn toggle_zoom(&mut self) {
         let (shown, said) = match self.shown {
@@ -448,6 +473,40 @@ mod tests {
         assert_eq!(everyone.as_deref(), Some("Ada Lovelace"));
         assert!(narrowed < all, "{narrowed} of {all}");
         assert_eq!((app.list.len(), app.search.is_none()), (all, true));
+    }
+
+    #[test]
+    fn a_message_wraps_to_the_settings_or_to_the_pane() {
+        let (_dir, mut app) = app();
+        let mut terminal = Terminal::new(TestBackend::new(120, 30)).expect("a test terminal");
+        app.settings.read.width = 60;
+        let mut widest = |app: &mut App| {
+            terminal.draw(|frame| app.render(frame)).expect("a frame");
+            app.reader.widest
+        };
+
+        let set = widest(&mut app);
+        press(&mut app, "=");
+
+        assert_eq!((set, widest(&mut app)), (Some(60), None));
+    }
+
+    #[test]
+    fn a_hidden_sidebar_is_there_only_while_it_has_the_keys() {
+        let (_dir, mut app) = app();
+        let mut terminal = Terminal::new(TestBackend::new(120, 30)).expect("a test terminal");
+        let mut width = |app: &mut App| {
+            terminal.draw(|frame| app.render(frame)).expect("a frame");
+            app.panes.sidebar.width
+        };
+
+        press(&mut app, "|");
+        let hidden = width(&mut app);
+        press(&mut app, "h");
+        let used = width(&mut app);
+        press(&mut app, "l");
+
+        assert_eq!((hidden, used, width(&mut app)), (0, 22, 0));
     }
 
     #[test]

@@ -26,7 +26,8 @@ pub struct Card<'a> {
     /// Attachment names, shown as chips under the fields.
     pub chips: Vec<String>,
 
-    /// Whether to leave out the padding and the gap under the title.
+    /// Whether to leave out the padding and the gap under the title. The title is then a bar of
+    /// its own tint, since it can sit directly under the message list.
     pub dense: bool,
 
     /// What one key does with the message, as the key and what it does.
@@ -75,6 +76,9 @@ impl Card<'_> {
 impl Widget for &Card<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         buf.set_style(area, Style::new().bg(theme().header));
+        if self.dense {
+            buf.set_style(line(area, 0), Style::new().bg(theme().chip));
+        }
         let padding = if self.dense { 0 } else { PADDING };
         let inner = area.inner(Margin::new(INSET, padding));
         self.title.clone().render(line(inner, 0), buf);

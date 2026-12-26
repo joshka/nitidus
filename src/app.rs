@@ -55,13 +55,13 @@ use self::opening::Opening;
 use self::outbox::Outbox;
 use self::overlay::Overlay;
 use self::stock::Stock;
-use crate::mail::MessageRef;
+use crate::mail::{Accounts, MessageRef};
 use crate::model::{Boxes, Query};
-use crate::settings::{ReaderPlace, Settings, Watch};
+use crate::settings::{ReaderPlace, Settings, SidebarPlace, Watch};
 use crate::store::Store;
 use crate::terminal;
 use crate::ui::envelope_list::EnvelopeList;
-use crate::ui::reader::Reader;
+use crate::ui::reader::{Measure, Reader};
 use crate::ui::sidebar::{Sidebar, View};
 use crate::worker::{AccountSpec, BringBack, Lane, Listing, Request, Ticket, Worker};
 
@@ -79,8 +79,8 @@ pub struct App {
     /// The settings.
     settings: Settings,
 
-    /// The config files, kept to open another account.
-    config: Vec<PathBuf>,
+    /// Where the accounts are written, kept to open another one.
+    accounts: Accounts,
 
     /// Where the local copy of the mail is kept, for the same reason.
     database: Option<PathBuf>,
@@ -123,6 +123,12 @@ pub struct App {
 
     /// Whether the reader sits below the list rather than beside it.
     stacked: bool,
+
+    /// How wide a message's text may be.
+    measure: Measure,
+
+    /// When the sidebar is there.
+    sidebar_place: SidebarPlace,
 
     /// Which panes are drawn.
     shown: Shown,
@@ -233,7 +239,7 @@ impl App {
         let (boxes, trouble) = open_boxes(account.database.as_deref(), &name);
         let views = settings.views.as_ref();
         let mut app = Self {
-            config: account.config.clone(),
+            accounts: account.accounts.clone(),
             database: account.database.clone(),
             boxes,
             outbox: Outbox::default(),
@@ -251,6 +257,8 @@ impl App {
             reader: Reader::default(),
             drafting: Drafting::default(),
             stacked: settings.list.reader == ReaderPlace::Below,
+            measure: Measure::default(),
+            sidebar_place: settings.list.sidebar,
             shown: Shown::default(),
             one_by_one: None,
             focus: Focus::List,
@@ -390,6 +398,7 @@ impl App {
 
     /// Ctrl-C quits anywhere; an open overlay takes the key; otherwise the keymap maps it.
     fn on_key(&mut self, key: KeyEvent) {
+        self.list.follow();
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             self.quit = true;
         } else if let Some(overlay) = self.overlay.take() {
@@ -476,8 +485,17 @@ mod tests {
     pub(super) fn spec(config: PathBuf) -> AccountSpec {
         AccountSpec {
             database: Some(config.with_file_name("nitidus.db")),
-            config: vec![config],
+            accounts: Accounts::Files(vec![config]),
             account: Some("demo".into()),
+        }
+    }
+
+    /// What `app` was opened on.
+    pub(super) fn spec_of(app: &App) -> AccountSpec {
+        AccountSpec {
+            accounts: app.accounts.clone(),
+            account: Some(app.sidebar.account.clone()),
+            database: app.database.clone(),
         }
     }
 
@@ -504,7 +522,7 @@ mod tests {
     }
 
     /// The whole screen as text.
-    fn screen(app: &mut App) -> String {
+    pub(super) fn screen(app: &mut App) -> String {
         let mut terminal = Terminal::new(TestBackend::new(120, 30)).expect("a test terminal");
         terminal.draw(|frame| app.render(frame)).expect("a frame");
         text(terminal.backend().buffer())

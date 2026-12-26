@@ -71,7 +71,7 @@ impl Cleared {
 fn clear_account(spec: &AccountSpec, database: &Path, account: &str) -> Result<Vec<Outcome>> {
     let store = Store::open(database, account)?;
     let entries = store.take_over_due(Timestamp::now())?;
-    let mut client = MailClient::new(spec.config.clone(), Some(account.to_owned()));
+    let mut client = MailClient::new(spec.accounts.clone(), Some(account.to_owned()));
     let outcomes = entries
         .into_iter()
         .map(|entry| clear_entry(&mut client, &store, entry));
@@ -178,7 +178,7 @@ mod tests {
             database: Some(dir.path().join("mail.db")),
             ..demo.account(None)
         };
-        let template = MailClient::new(spec.config.clone(), Some("demo".into()))
+        let template = MailClient::new(spec.accounts.clone(), Some("demo".into()))
             .template(&ComposeKind::New, None)
             .expect("a template");
         let mut draft = Draft::from_template(ComposeKind::New, template);
@@ -198,7 +198,7 @@ mod tests {
 
     /// How many messages of `mailbox` have the subject "Due".
     fn count(spec: &AccountSpec, mailbox: &str) -> usize {
-        let mut client = MailClient::new(spec.config.clone(), Some("demo".into()));
+        let mut client = MailClient::new(spec.accounts.clone(), Some("demo".into()));
         let query = PageQuery::first(mailbox.into(), None);
         let page = client.list_envelopes(&query).expect("a page");
         let due = page.envelopes.iter();

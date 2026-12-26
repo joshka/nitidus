@@ -14,7 +14,7 @@ impl Awaiting {
             Self::Ahead(_) => true,
             Self::Listing(listing) => matches!(
                 listing.purpose,
-                ListingPurpose::Check | ListingPurpose::Pass
+                ListingPurpose::Check | ListingPurpose::Pass | ListingPurpose::Stock
             ),
             Self::Errand(_) | Self::BringBack(_) | Self::QuickReply | Self::Read(_) => false,
         }
@@ -71,11 +71,7 @@ impl App {
 
     /// A source arrived; one for a message no longer selected is dropped.
     fn source_read(&mut self, message: &MessageRef, source: String) {
-        if self
-            .list
-            .current()
-            .is_some_and(|envelope| envelope.id == message.id)
-        {
+        if self.current_message().as_ref() == Some(message) {
             self.reader.set_source(source);
         }
     }

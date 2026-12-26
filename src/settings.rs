@@ -1,8 +1,8 @@
 //! nitidus's own settings, `~/.config/nitidus/config.toml` unless told otherwise.
 //!
-//! Accounts live in Himalaya's file; this one is about how mail is shown and handled. Every setting
-//! has a default, so the file need not exist, and a key it doesn't know is an error rather than a
-//! silent typo.
+//! It holds the accounts, and how mail is shown and handled. Without accounts here, Himalaya's file
+//! is read for them. Everything else has a default, so the file need not exist, and a key it
+//! doesn't know is an error rather than a silent typo.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ use anyhow::{Context, Result, anyhow};
 use serde::Deserialize;
 
 use crate::cli::ThemeChoice;
+use crate::mail::OwnAccounts;
 use crate::model::{Query, Rule};
 use crate::ui::theme::Theme;
 
@@ -30,6 +31,9 @@ pub struct Settings {
     /// The palette the command line picked, which the file doesn't change.
     #[serde(skip)]
     pub picked_theme: Option<ThemeChoice>,
+
+    /// The accounts, written as in Himalaya's config.
+    pub accounts: OwnAccounts,
 
     /// The palette, unless the command line picks one.
     pub theme: Option<ThemeChoice>,
@@ -80,6 +84,9 @@ pub struct ListSettings {
     /// Where the reader goes.
     pub reader: ReaderPlace,
 
+    /// When the sidebar is there.
+    pub sidebar: SidebarPlace,
+
     /// Whether conversations and notifications fold into one row.
     pub bundles: bool,
 
@@ -98,6 +105,17 @@ pub enum ReaderPlace {
     Beside,
 }
 
+/// When the sidebar is there on a wide terminal.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum SidebarPlace {
+    /// Always.
+    Shown,
+
+    /// Only while it has the keys.
+    WhenUsed,
+}
+
 /// How messages are read.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
@@ -107,6 +125,9 @@ pub struct ReadSettings {
 
     /// How many of the following messages to fetch ahead.
     pub fetch_ahead: usize,
+
+    /// The most columns a message's text is wrapped to.
+    pub width: u16,
 }
 
 /// How long things can be taken back.
@@ -192,6 +213,7 @@ impl Default for ListSettings {
     fn default() -> Self {
         Self {
             reader: ReaderPlace::Below,
+            sidebar: SidebarPlace::Shown,
             bundles: true,
             tidy_subjects: true,
         }
@@ -203,6 +225,7 @@ impl Default for ReadSettings {
         Self {
             seen_after: 1.0,
             fetch_ahead: 2,
+            width: 84,
         }
     }
 }
@@ -266,8 +289,9 @@ impl Settings {
                 return Err(error).with_context(|| format!("read {}", path.display()));
             }
         };
-        let settings: Self =
-            toml::from_str(&text).with_context(|| format!("in {}", path.display()))?;
+        let settings: Self = toml::from_str(&text)
+            .map_err(|error| without_source(&error, &text))
+            .with_context(|| format!("in {}", path.display()))?;
         settings
             .check()
             .with_context(|| format!("in {}", path.display()))?;
@@ -277,8 +301,9 @@ impl Settings {
         })
     }
 
-    /// An error naming the first search that can't be read.
+    /// An error naming the first account or search that can't be read.
     fn check(&self) -> Result<()> {
+        self.accounts.check()?;
         for view in self.views.iter().flatten() {
             Query::parse(&view.query)
                 .map_err(|error| anyhow!("the view {}: {error}", view.name))?;
@@ -290,6 +315,15 @@ impl Settings {
     pub fn default_path() -> PathBuf {
         home_dir("XDG_CONFIG_HOME", ".config").join("nitidus/config.toml")
     }
+}
+
+/// What `error` says and the line of `text` it is on. By itself it would quote that line, which may
+/// hold a password.
+fn without_source(error: &toml::de::Error, text: &str) -> anyhow::Error {
+    let before = error.span().and_then(|span| text.get(..span.start));
+    let line = before.map(|before| before.matches('\n').count() + 1);
+    let line = line.map_or_else(String::new, |line| format!("line {line}: "));
+    anyhow!("{line}{}", error.message())
 }
 
 /// Notices changes to the settings file.
@@ -362,15 +396,31 @@ mod tests {
     #[test]
     fn the_settings_in_the_readme_are_ones_it_takes() {
         let readme = include_str!("../README.md");
-        let example = readme
+        let mut examples: Vec<&str> = readme
             .split("```toml")
-            .nth(1)
-            .and_then(|rest| rest.split("```").next())
-            .expect("an example");
+            .skip(1)
+            .filter_map(|rest| rest.split("```").next())
+            .collect();
+        // As the README says, the accounts go below settings without a table.
+        examples.reverse();
 
-        let settings = settings(example).expect("settings");
+        let settings = settings(&examples.concat()).expect("settings");
 
         assert_eq!((settings.rules.len(), settings.keys.len()), (1, 2));
+        let accounts: Vec<_> = settings.accounts.names().collect();
+        assert_eq!(accounts, [("fastmail", true)]);
+    }
+
+    #[test]
+    fn a_mistake_is_placed_by_its_line_without_quoting_it() {
+        let error = settings("[accounts.a]\nimap.sasl.plain.password.raw = \"hunter2\n")
+            .expect_err("a refusal");
+
+        let error = format!("{error:#}");
+        assert!(
+            error.contains("line 2: ") && !error.contains("hunter2"),
+            "{error}"
+        );
     }
 
     #[test]
