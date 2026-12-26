@@ -16,6 +16,7 @@ const ELSEWHERE: [&str; 2] = ["send", "send from other accounts"];
 
 impl App {
     /// Notes what a response says of the connection.
+    #[expect(clippy::too_many_lines, reason = "one line per response")]
     pub(super) fn hear(&mut self, response: &Response) {
         match response {
             Response::Mailboxes(_) => {
@@ -28,6 +29,8 @@ impl App {
             | Response::Source(..)
             | Response::Wrote(..)
             | Response::BroughtBack(..)
+            | Response::HeldMail(_)
+            | Response::Released(_)
             | Response::Finished => {
                 if self.connected() {
                     self.request("Loading mailboxes", Request::Mailboxes);
@@ -35,7 +38,13 @@ impl App {
             }
             Response::Failed(failure) => self.hear_failure(failure),
             Response::Accounts(_)
+            | Response::Masks(_)
+            | Response::MaskedAddresses(_)
+            | Response::MaskedMade(_)
+            | Response::MaskedSet(..)
+            | Response::Held(_)
             | Response::Cleared(_)
+            | Response::MailChanged
             | Response::MailboxesChanged(_)
             | Response::Template(_)
             | Response::Submitted(..)

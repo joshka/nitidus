@@ -19,7 +19,9 @@ mod invitations;
 mod keymap;
 mod labels;
 mod mailboxes;
+mod masked;
 mod mouse;
+mod mute;
 mod navigation;
 mod notice;
 mod opening;
@@ -54,6 +56,7 @@ use self::compose::Drafting;
 use self::connection::Connection;
 use self::everywhere::{Marking, Scan};
 pub use self::keymap::customize as use_keys;
+use self::masked::Masks;
 use self::mouse::Panes;
 use self::navigation::{Focus, Shown, Typed};
 use self::notice::Notice;
@@ -80,6 +83,9 @@ const QUIT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often every mailbox's unread messages are counted, which costs a server more than a check.
 const COUNT_EVERY: Duration = Duration::from_secs(300);
 
+/// What stands for the account's name while none could be opened. Nothing is kept under it.
+const NO_ACCOUNT: &str = "no account";
+
 /// The app.
 pub struct App {
     /// The settings.
@@ -87,6 +93,9 @@ pub struct App {
 
     /// Where the accounts are written, kept to open another one.
     accounts: Accounts,
+
+    /// The open account, `None` while the config can't say which is the default.
+    account: Option<String>,
 
     /// Where the local copy of the mail is kept, for the same reason.
     database: Option<PathBuf>,
@@ -178,8 +187,8 @@ pub struct App {
     /// The mailbox to open once mailboxes are listed, from `--mailbox`.
     initial_mailbox: Option<String>,
 
-    /// When the open mailbox was last listed or checked.
-    last_check: Instant,
+    /// When the open mailbox was last listed or checked; `None` when it is due at once.
+    last_check: Option<Instant>,
 
     /// When the mailboxes were last counted.
     last_count: Instant,
@@ -192,6 +201,9 @@ pub struct App {
 
     /// Whether the user is looking, as far as the terminal says.
     attention: Attention,
+
+    /// Whether the account has masked addresses.
+    masks: Masks,
 
     /// Notices changes to the settings file.
     watch: Watch,
@@ -207,6 +219,15 @@ pub struct App {
 enum Awaiting {
     /// The errand with this number.
     Errand(i64),
+
+    /// The errand with this number, a draft the server is asked to hold.
+    Hold(i64),
+
+    /// What the server holds.
+    HeldMail,
+
+    /// The draft of a message the server held.
+    TakenBack,
 
     /// Messages an undo is moving back.
     BringBack(BringBack),
@@ -247,11 +268,13 @@ impl App {
     /// last run at once, and asks for the mailboxes.
     #[expect(clippy::too_many_lines, reason = "one line per field")]
     pub fn new(account: &AccountSpec, settings: Settings, mailbox: Option<String>) -> Self {
-        let name = account.account.clone().unwrap_or_else(|| "default".into());
-        let (boxes, trouble) = open_boxes(account.database.as_deref(), &name);
+        let name = account.account.as_deref().unwrap_or(NO_ACCOUNT).to_owned();
+        let database = account.account.as_ref().and(account.database.as_deref());
+        let (boxes, trouble) = open_boxes(database, &name);
         let views = settings.views.as_ref();
         let mut app = Self {
             accounts: account.accounts.clone(),
+            account: account.account.clone(),
             database: account.database.clone(),
             boxes,
             outbox: Outbox::default(),
@@ -285,13 +308,14 @@ impl App {
             opened: None,
             untouched: true,
             initial_mailbox: mailbox,
-            last_check: Instant::now(),
+            last_check: Some(Instant::now()),
             last_count: Instant::now(),
             last_clear: None,
             tick: 0,
             panes: Panes::default(),
             attention: Attention::Here,
             watch: Watch::new(&settings.path),
+            masks: Masks::Missing,
             quit: false,
             settings,
         };

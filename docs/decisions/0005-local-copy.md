@@ -51,6 +51,18 @@ entries. Entries no run holds are also finished for the accounts that aren't ope
 `nitidus send`, which has no screen: a scheduler runs it to send mail while nitidus is closed.
 nitidus installs no background service of its own; the user's scheduler already is one.
 
+A draft for later is offered to the server once its time to be undone is over. JMAP servers can hold
+mail (`HOLDFOR`), which then goes out with nitidus closed. The entry is crossed out only when the
+server says it holds the message:
+
+- A server that can't, or refuses, changes nothing: the entry waits and nitidus sends it.
+- When the answer is lost, the server is asked what it holds. If that fails too, the draft opens
+  again rather than be sent from both.
+- The server is the only record of what it holds. `O` asks it, so mail scheduled in another client
+  is listed too, and taking a message back needs a connection.
+- A held message is in Sent from the start, as nothing moves it there later. In Drafts another
+  client could send it again.
+
 ## Without a connection
 
 Nothing is handed over until the backend has answered something in this run, and nothing after it

@@ -7,22 +7,24 @@
 //! wait for one ([`delivery`]).
 
 mod delivery;
+mod holding;
+mod redo;
 
 use jiff::{SignedDuration, Timestamp};
 
+pub use self::holding::Scheduled;
+use self::redo::Redo;
 use super::connection::Connection;
 use super::everywhere::Marking;
-use super::overlay::Overlay;
 use super::triage::plural;
 use super::{App, Awaiting};
 use crate::mail::{
-    Draft, Envelope, FlagChange, FlagUpdate, Labeling, Mark, Role, Selection, Transfer,
+    Draft, Envelope, FlagChange, FlagUpdate, HeldMail, Labeling, Mark, Role, Selection, Transfer,
 };
 use crate::model::{Change, EffectId};
 use crate::store::Errand;
 use crate::ui::composer::Composer;
 use crate::ui::dates;
-use crate::ui::overlay::Picker;
 use crate::worker::{BringBack, Reach, Request};
 
 /// The most steps undo goes back.
@@ -36,6 +38,9 @@ pub struct Outbox {
 
     /// What undo takes back, newest last.
     history: Vec<Undo>,
+
+    /// What redo does again, newest last. Doing anything else empties it.
+    undone: Vec<Redo>,
 
     /// The `Message-ID`s of messages an undo is moving back, so they aren't taken for new mail.
     returning: Vec<String>,
@@ -63,6 +68,15 @@ struct Outgoing {
 
     /// Whether it has been tried before.
     attempt: Attempt,
+
+    /// The labels undo puts back once its messages are, as moving them doesn't.
+    labels: Vec<Labeling>,
+
+    /// When to ask the server to hold a draft scheduled for later, if it is still to be asked.
+    offer_at: Option<Timestamp>,
+
+    /// The draft as the server holds it, once it does.
+    held: Option<HeldMail>,
 }
 
 /// Whether an errand may have been done already.
@@ -120,6 +134,12 @@ impl Undo {
 impl Outbox {
     /// Remembers a step to undo, forgetting the oldest beyond [`MAX_HISTORY`].
     pub fn remember(&mut self, step: Undo) {
+        self.undone.clear();
+        self.push_history(step);
+    }
+
+    /// Adds a step to undo, leaving what redo holds.
+    fn push_history(&mut self, step: Undo) {
         self.history.push(step);
         let forget = self.history.len().saturating_sub(MAX_HISTORY);
         let forgotten: Vec<i64> = self
@@ -328,34 +348,23 @@ impl App {
         self.info(format!("Sending in {seconds} seconds · u to undo"));
     }
 
-    /// Sends `draft` at `due`, or when nitidus next runs after that.
+    /// Sends `draft` at `due`: from the server if it can hold it, else from here, or when nitidus
+    /// next runs after that.
     pub(super) fn send_later(&mut self, draft: Box<Draft>, due: Timestamp) {
-        self.queue(Errand::Send(draft), None, due);
-        let when = dates::moment(due);
-        self.info(format!("Will send {when}, if nitidus is running then"));
-    }
-
-    /// Lists the drafts waiting to be sent; picking one stops it and opens it again.
-    pub(super) fn pick_scheduled(&mut self) {
-        let scheduled = self.outbox.scheduled().into_iter();
-        let items: Vec<_> = scheduled
-            .map(|(id, draft, due)| {
-                let when = dates::moment(due);
-                (format!("{when:<17}{}", draft.subject), id)
-            })
-            .collect();
-        if items.is_empty() {
-            self.info("Nothing is waiting to be sent");
-        } else {
-            let picker = Picker::new("Waiting to be sent · enter reopens", items);
-            self.overlay = Some(Overlay::Scheduled(picker));
+        let offer_at = Timestamp::now() + self.grace();
+        let id = self.queue(Errand::Send(draft), None, due);
+        if let Some(outgoing) = self.outbox.get_mut(id) {
+            outgoing.offer_at = Some(offer_at);
         }
+        let when = dates::moment(due);
+        self.info(format!("Will send {when} · u to undo"));
     }
 
     /// Queues an errand that undo takes back.
-    fn queue(&mut self, errand: Errand, effect: Option<EffectId>, due: Timestamp) {
+    fn queue(&mut self, errand: Errand, effect: Option<EffectId>, due: Timestamp) -> i64 {
         let id = self.add_errand(errand, effect, due);
         self.outbox.remember(Undo::Errand(id));
+        id
     }
 
     /// Writes an errand down for `due`, answering its number.
@@ -377,6 +386,9 @@ impl App {
             due,
             state: State::Waiting,
             attempt: Attempt::First,
+            labels: Vec::new(),
+            offer_at: None,
+            held: None,
         });
         id
     }
@@ -385,45 +397,76 @@ impl App {
     pub(super) fn undo(&mut self) {
         match self.outbox.history.pop() {
             None => self.info("Nothing to undo"),
-            Some(step) => self.take_back(step),
+            Some(step) => {
+                if let Some(redo) = self.take_back(step) {
+                    self.outbox.undone.push(redo);
+                }
+            }
         }
     }
 
-    /// Takes back one step.
-    fn take_back(&mut self, step: Undo) {
+    /// Takes back one step, answering how to do it again, if that can be.
+    fn take_back(&mut self, step: Undo) -> Option<Redo> {
         match step {
-            Undo::Flag(update) => self.reverse_flag(update),
-            Undo::Label(labeling) => self.reverse_labeling(labeling),
-            Undo::Snooze(before) => self.reverse_snooze(before),
+            Undo::Flag(update) => {
+                let redo = Redo::Flag(update.reversed());
+                self.reverse_flag(update);
+                Some(redo)
+            }
+            Undo::Label(labeling) => {
+                let redo = Redo::Label(labeling.reversed());
+                self.reverse_labeling(labeling);
+                Some(redo)
+            }
+            Undo::Snooze(before) => Some(Redo::Snooze(self.reverse_snooze(before))),
             Undo::Errand(id) => self.undo_errand(id),
             Undo::Several(steps) => self.take_back_all(steps),
         }
     }
 
     /// Takes back steps done as one, saying how many messages that put back in all.
-    fn take_back_all(&mut self, steps: Vec<Undo>) {
+    fn take_back_all(&mut self, steps: Vec<Undo>) -> Option<Redo> {
         let count: usize = steps.iter().map(|step| self.outbox.still_here(step)).sum();
         let several = steps.len() > 1;
-        for step in steps.into_iter().rev() {
-            self.take_back(step);
-        }
+        let mut redo: Vec<Redo> = steps
+            .into_iter()
+            .rev()
+            .filter_map(|step| self.take_back(step))
+            .collect();
+        redo.reverse();
         if several && count > 0 {
             self.info(format!("Put back {count} message{}", plural(count)));
         }
+        (!redo.is_empty()).then_some(Redo::Several(redo))
     }
 
-    /// Takes an errand back: forgets one still waiting, brings back what one already moved.
-    pub(super) fn undo_errand(&mut self, id: i64) {
+    /// Takes an errand back: forgets one still waiting, brings back what one already moved. Answers
+    /// how to do it again; a draft is open to be sent by hand instead.
+    pub(super) fn undo_errand(&mut self, id: i64) -> Option<Redo> {
+        if self.undo_held(id) {
+            return None;
+        }
         let errands = &mut self.outbox.errands;
         let Some(index) = errands.iter().position(|errand| errand.id == id) else {
             self.info("Nothing to undo");
-            return;
+            return None;
         };
         let outgoing = errands.remove(index);
+        let errand = outgoing.errand.clone();
         if outgoing.state == State::Waiting {
             self.forget_errand(outgoing);
+            errand
+                .leaving()
+                .is_some()
+                .then_some(Redo::Forgotten(errand))
         } else {
-            self.bring_back(outgoing.errand);
+            if !self.bring_back(outgoing.errand) {
+                return None;
+            }
+            for labeling in outgoing.labels {
+                self.send_labeling(labeling);
+            }
+            Some(Redo::BroughtBack(errand))
         }
     }
 
@@ -459,15 +502,20 @@ impl App {
         self.info(format!("Put back {count} message{}", plural(count)));
     }
 
-    /// Asks the backend to move messages back from where an errand took them.
-    fn bring_back(&mut self, errand: Errand) {
+    /// Asks the backend to move messages back from where an errand took them, answering whether it
+    /// can.
+    fn bring_back(&mut self, errand: Errand) -> bool {
         match self.way_back(errand) {
             Ok(back) => {
                 self.outbox.returning.extend(back.message_ids.clone());
                 let ticket = self.track("Undoing", Request::BringBack(back.clone()));
                 self.awaiting.insert(ticket, Awaiting::BringBack(back));
+                true
             }
-            Err(why) => self.error(why),
+            Err(why) => {
+                self.error(why);
+                false
+            }
         }
     }
 

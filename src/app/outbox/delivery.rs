@@ -45,6 +45,7 @@ impl App {
         for id in due {
             self.send_errand(id);
         }
+        self.hand_over(then);
     }
 
     /// Hands one errand to the backend, noting so first: once it might have been done, it must not
@@ -74,6 +75,7 @@ impl App {
         let latest = self.latest;
         let outgoing = self.outbox.get_mut(id)?;
         outgoing.state = State::Done;
+        outgoing.labels.clone_from(&receipt.labels);
         let (effect, errand) = (outgoing.effect, outgoing.errand.clone());
         if let Some(effect) = effect {
             self.boxes.confirm(effect, latest, receipt);
@@ -82,18 +84,18 @@ impl App {
             // Undo never looks these up; a flag is undone by sending its opposite.
             self.outbox.errands.retain(|errand| errand.id != id);
         }
+        let changed = changed_by(&errand, receipt).into_iter();
+        changed.for_each(|mailbox| self.check_mailbox(mailbox));
         match errand {
-            Errand::Send(draft) => Some(draft),
-            Errand::Move { transfer, .. } | Errand::Copy { transfer, .. } => {
-                self.check_mailbox(transfer.to);
-                None
-            }
-            Errand::Label(labeling) => {
-                self.see_label(labeling.selection.mailbox);
-                None
-            }
-            Errand::Delete { .. } | Errand::Flag { .. } | Errand::Save(_) => None,
+            Errand::Send(draft) => return Some(draft),
+            Errand::Label(labeling) => self.see_label(labeling.selection.mailbox),
+            Errand::Move { .. }
+            | Errand::Copy { .. }
+            | Errand::Delete { .. }
+            | Errand::Flag { .. }
+            | Errand::Save(_) => {}
         }
+        None
     }
 
     /// A second attempt at an errand was done.
@@ -138,7 +140,7 @@ impl App {
     }
 
     /// Puts the screen back as it was before the errand, and a draft back in the composer.
-    fn give_up(&mut self, id: i64) {
+    pub(super) fn give_up(&mut self, id: i64) {
         let errands = &mut self.outbox.errands;
         let Some(index) = errands.iter().position(|errand| errand.id == id) else {
             return;
@@ -185,6 +187,9 @@ impl App {
             due: Timestamp::now(),
             state: State::Waiting,
             attempt: Attempt::Again,
+            labels: Vec::new(),
+            offer_at: None,
+            held: None,
         });
         self.send_due();
     }
@@ -223,6 +228,9 @@ impl App {
             due,
             state: State::Waiting,
             attempt,
+            labels: Vec::new(),
+            offer_at: fresh_draft.then_some(soonest),
+            held: None,
         });
     }
 
@@ -272,6 +280,20 @@ impl App {
         };
         self.add_errand(errand, Some(effect), Timestamp::now());
         self.send_due();
+    }
+}
+
+/// The mailboxes, but the one its messages were in, that `errand` changed.
+fn changed_by(errand: &Errand, receipt: &Receipt) -> Vec<String> {
+    match errand {
+        Errand::Move { transfer, .. } | Errand::Copy { transfer, .. } => vec![transfer.to.clone()],
+        Errand::Delete { .. } => {
+            let labels = receipt.labels.iter();
+            labels
+                .map(|label| label.selection.mailbox.clone())
+                .collect()
+        }
+        Errand::Label(_) | Errand::Flag { .. } | Errand::Send(_) | Errand::Save(_) => Vec::new(),
     }
 }
 

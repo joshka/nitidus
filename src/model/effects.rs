@@ -103,6 +103,26 @@ impl Effects {
         self.lay_over(mailbox, envelopes, |effect| effect.confirmed.is_none());
     }
 
+    /// Lays the unconfirmed keyword changes over one message of `mailbox`.
+    pub fn show_flags(&self, mailbox: &str, envelope: &mut Envelope) {
+        let effects = self.entries.iter();
+        for effect in effects.filter(|effect| effect.confirmed.is_none()) {
+            if let Change::Flag(keyword, change) = effect.change
+                && effect.mailbox == mailbox
+                && effect.ids.contains(&envelope.id)
+            {
+                envelope.apply(keyword, change);
+            }
+        }
+    }
+
+    /// Whether an unconfirmed change sets `keyword` on anything.
+    pub fn flags(&self, keyword: Keyword) -> bool {
+        self.entries.iter().any(|effect| {
+            effect.confirmed.is_none() && effect.change == Change::Flag(keyword, FlagChange::Add)
+        })
+    }
+
     /// The messages leaving `mailbox` that the backend has yet to confirm.
     pub fn leaving(&self, mailbox: &str) -> HashSet<&str> {
         self.entries

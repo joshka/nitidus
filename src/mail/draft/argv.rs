@@ -24,13 +24,23 @@ pub fn template_argv(kind: &ComposeKind) -> Option<Vec<String>> {
 impl Draft {
     /// The command sending or saving this draft, its body read from `body_path`.
     pub fn submit_argv(&self, body_path: &str, submit: Submit) -> Vec<String> {
+        self.whole_argv(body_path, routing_flags(submit))
+    }
+
+    /// The command that builds this draft as [`Self::submit_argv`] would and only prints it.
+    pub fn print_argv(&self, body_path: &str) -> Vec<String> {
+        self.whole_argv(body_path, Vec::new())
+    }
+
+    /// The command for this draft by its kind, with the flags `routing` for where it goes.
+    fn whole_argv(&self, body_path: &str, routing: Vec<String>) -> Vec<String> {
         let mut argv = command_words(&self.kind).unwrap_or_else(|| words(&["message", "compose"]));
         argv.extend(self.header_flags(body_path));
         if self.kind.source().is_some() {
             argv.extend(words(&["--posting-style", "none"]));
         }
         argv.extend(self.attach_flags());
-        argv.extend(routing_flags(submit));
+        argv.extend(routing);
         argv.extend(source_id(&self.kind));
         argv
     }

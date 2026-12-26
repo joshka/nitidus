@@ -143,9 +143,7 @@ impl Envelope {
 
     /// Whether the message carries `keyword`.
     pub fn has(&self, keyword: Keyword) -> bool {
-        self.flags
-            .iter()
-            .any(|flag| flag.iana.as_deref() == Some(keyword.name()))
+        self.flags.iter().any(|flag| flag.is(keyword))
     }
 
     /// Whether the message carries the flag a search names, by its raw spelling (`\\Seen`) or, for
@@ -161,8 +159,7 @@ impl Envelope {
 
     /// Sets or clears `keyword` locally, ahead of the backend confirming it.
     pub fn apply(&mut self, keyword: Keyword, change: FlagChange) {
-        self.flags
-            .retain(|flag| flag.iana.as_deref() != Some(keyword.name()));
+        self.flags.retain(|flag| !flag.is(keyword));
         if change == FlagChange::Add {
             self.flags.insert(Flag::from(keyword));
         }
@@ -196,6 +193,16 @@ pub struct Flag {
     pub iana: Option<String>,
 }
 
+impl Flag {
+    /// Whether it stands for `keyword`. Himalaya prints some only as the server spells them.
+    fn is(&self, keyword: Keyword) -> bool {
+        self.iana.as_deref() == Some(keyword.name())
+            || keyword
+                .raw_name()
+                .is_some_and(|name| self.raw.eq_ignore_ascii_case(name))
+    }
+}
+
 impl From<Keyword> for Flag {
     fn from(keyword: Keyword) -> Self {
         Self {
@@ -222,10 +229,17 @@ pub enum Keyword {
 
     /// Someone said the message isn't spam.
     NotJunk,
+
+    /// Nobody wants to hear more of the message's conversation.
+    Muted,
+
+    /// Someone wants to hear of everything in the message's conversation.
+    Followed,
 }
 
 impl Keyword {
-    /// The name Himalaya prints, and takes (`flag add -f seen`) for all but [`Self::NotJunk`].
+    /// The name Himalaya prints, and takes (`flag add -f seen`) for those without a
+    /// [`Self::raw_name`].
     pub fn name(self) -> &'static str {
         match self {
             Self::Seen => "seen",
@@ -233,6 +247,18 @@ impl Keyword {
             Self::Answered => "answered",
             Self::Junk => "junk",
             Self::NotJunk => "not-junk",
+            Self::Muted => "muted",
+            Self::Followed => "followed",
+        }
+    }
+
+    /// The server's own name, of a keyword Himalaya's `flag` command doesn't know.
+    pub fn raw_name(self) -> Option<&'static str> {
+        match self {
+            Self::NotJunk => Some("$notjunk"),
+            Self::Muted => Some("$muted"),
+            Self::Followed => Some("$followed"),
+            Self::Seen | Self::Flagged | Self::Answered | Self::Junk => None,
         }
     }
 }
@@ -248,6 +274,14 @@ pub enum FlagChange {
 }
 
 impl FlagChange {
+    /// The change that takes this one back.
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::Add => Self::Remove,
+            Self::Remove => Self::Add,
+        }
+    }
+
     /// The `flag` subcommand for this change.
     pub fn verb(self) -> &'static str {
         match self {

@@ -90,7 +90,7 @@ impl App {
     /// Starts a draft.
     pub(super) fn compose(&mut self, action: ComposeAction) {
         let kind = match action {
-            ComposeAction::Scheduled => return self.pick_scheduled(),
+            ComposeAction::Scheduled => return self.list_scheduled(),
             ComposeAction::QuickReply => return self.quick_reply(),
             ComposeAction::New => Some(ComposeKind::New),
             ComposeAction::Reply => self.reply_kind(ReplyScope::Sender),
@@ -315,7 +315,7 @@ impl App {
     }
 
     /// Shows a message as answered. The backend flagged it when the reply went out.
-    fn answered(&mut self, source: &MessageRef) {
+    pub(super) fn answered(&mut self, source: &MessageRef) {
         let ids = vec![source.id.clone()];
         let change = Change::Flag(Keyword::Answered, FlagChange::Add);
         let effect = self.boxes.change(source.mailbox.clone(), ids, change);
@@ -389,7 +389,7 @@ impl App {
 }
 
 /// The message a reply answers.
-fn replied(kind: &ComposeKind) -> Option<&MessageRef> {
+pub(super) fn replied(kind: &ComposeKind) -> Option<&MessageRef> {
     match kind {
         ComposeKind::Reply { source, .. } => Some(source),
         ComposeKind::New | ComposeKind::Forward(_) | ComposeKind::Draft(_) => None,

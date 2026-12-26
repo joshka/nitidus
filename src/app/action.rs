@@ -69,6 +69,8 @@ pub enum General {
     SaveView,
     /// Take back the last triage action or send.
     Undo,
+    /// Do again what undo last took back.
+    Redo,
     /// Find a command, mailbox, person or message by typing.
     Palette,
 
@@ -163,6 +165,9 @@ pub enum Triage {
 
     /// Hide until a time picked from a list, or show a hidden message again.
     Later,
+
+    /// Mute the conversation, or unmute it.
+    Mute,
 
     /// Make a rule from the selected message.
     MakeRule,

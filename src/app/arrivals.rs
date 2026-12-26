@@ -18,13 +18,13 @@ pub enum Attention {
 impl App {
     /// Announces unread messages just arrived that no rule takes care of, unless the user is
     /// looking.
-    pub(super) fn announce(&mut self, arrived: &[Envelope]) {
+    pub(super) fn announce(&mut self, mailbox: &str, arrived: &[Envelope]) {
         if self.attention == Attention::Here || !self.settings.notify.new_mail {
             return;
         }
         let news: Vec<&Envelope> = arrived
             .iter()
-            .filter(|envelope| !envelope.has(Keyword::Seen) && !self.is_filed(envelope))
+            .filter(|envelope| !envelope.has(Keyword::Seen) && !self.is_filed(mailbox, envelope))
             .collect();
         let Some((title, body)) = announcement(&news) else {
             return;

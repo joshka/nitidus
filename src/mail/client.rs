@@ -1,6 +1,9 @@
 //! The session every command of the run goes through, and how a command's output is captured.
 
+mod holding;
 mod keywords;
+mod masked;
+mod push;
 mod writing;
 
 use std::collections::HashMap;
@@ -11,21 +14,23 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow};
 use clap::Parser;
 use himalaya::cli::Command;
-use himalaya::config::Config;
 use himalaya::error::{ErrorCode, code};
 use himalaya::session::{Session, SessionAccount};
 use himalaya::unified::backend::Backend;
 use pimalaya_cli::error::partial_outcome_of;
 use pimalaya_cli::output::Bytes;
 use pimalaya_cli::printer::Printer;
-use pimalaya_config::toml::{ConfigMissingError, TomlConfig as _};
+use pimalaya_config::toml::ConfigMissingError;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use self::holding::{HeldMail, Hold};
+pub use self::masked::{MaskedAddress, MaskedState};
+pub use self::push::Change;
 use super::{
-    Accounts, EnvelopePage, FlagChange, Keyword, Mailbox, Message, MessageRef, PageQuery, Reach,
-    Receipt, Selection, Transfer,
+    Accounts, DeleteAction, EnvelopePage, FlagChange, Keyword, Mailbox, Message, MessageRef,
+    PageQuery, Reach, Receipt, Selection, Transfer,
 };
 
 /// How long a kept connection may sit unused before a write opens another. Web servers close theirs
@@ -60,6 +65,9 @@ pub struct MailClient {
 
     /// When it last ran a command.
     used: Instant,
+
+    /// Whether the server took a message to hold and didn't, so it isn't trusted with another.
+    ignores_delays: bool,
 }
 
 impl MailClient {
@@ -82,6 +90,7 @@ impl MailClient {
             },
             kept: Kept::Renew,
             used: Instant::now(),
+            ignores_delays: false,
         }
     }
 
@@ -91,6 +100,12 @@ impl MailClient {
             kept: Kept::Retry,
             ..self
         }
+    }
+
+    /// Lets go of every connection, so the next command opens another.
+    pub fn hang_up(&mut self) {
+        self.session.email = None;
+        (self.session.imap, self.session.jmap) = (None, None);
     }
 
     /// Keeps the connection alive after an idle period (`NOOP` on IMAP).
@@ -271,8 +286,8 @@ impl MailClient {
         keyword: Keyword,
         change: FlagChange,
     ) -> Result<Receipt> {
-        if keyword == Keyword::NotJunk {
-            return self.set_keyword(selection, "$notjunk", change);
+        if let Some(name) = keyword.raw_name() {
+            return self.set_keyword(selection, name, change);
         }
         let argv = [
             "flag",
@@ -297,6 +312,7 @@ impl MailClient {
                 return Err(error);
             }
         }
+        let already = self.labeled_already(&transfer.from.ids, &transfer.to)?;
         let argv = [
             "message",
             "move",
@@ -306,7 +322,9 @@ impl MailClient {
             &transfer.to,
             "--",
         ];
-        self.run_on(&argv, &transfer.from.ids)
+        let mut receipt = self.run_on(&argv, &transfer.from.ids)?;
+        receipt.labels.extend(already);
+        Ok(receipt)
     }
 
     /// Copies messages to another mailbox.
@@ -323,12 +341,15 @@ impl MailClient {
         self.run_on(&argv, &transfer.from.ids)
     }
 
-    /// Moves messages to the trash, or deletes them for good when already there.
+    /// Moves messages to the trash, or deletes them for good when already there. One with labels
+    /// loses those too, or it would still be listed under them.
     pub fn delete_messages(&mut self, selection: &Selection) -> Result<Receipt> {
-        self.run_on(
-            &["message", "delete", "-m", &selection.mailbox, "--"],
-            &selection.ids,
-        )
+        let argv = ["message", "delete", "-m", &selection.mailbox, "--"];
+        let mut receipt = self.run_on(&argv, &selection.ids)?;
+        if receipt.action == Some(DeleteAction::MovedToTrash) {
+            receipt.labels = self.leave_all_but_trash(&selection.ids)?;
+        }
+        Ok(receipt)
     }
 
     /// Creates a mailbox.
@@ -397,8 +418,7 @@ impl MailClient {
     ) -> Result<Captured> {
         let argv: Vec<&str> = argv.into_iter().collect();
         if self.kept == Kept::Renew && self.used.elapsed() > IDLE {
-            self.session.email = None;
-            (self.session.imap, self.session.jmap) = (None, None);
+            self.hang_up();
         }
         let kept = self.session.is_connected()
             || self.session.imap.is_some()
@@ -431,9 +451,9 @@ impl MailClient {
     }
 }
 
-/// `error`, naming the config files when it is about several. Himalaya reads every file it finds in
-/// its usual places as one, and an error in the whole names none of them. Without any file, it only
-/// says where its own would go.
+/// `error`, naming the config files when it is about several. Himalaya reads those named together
+/// as one, and an error in the whole names none of them. Without any file, it only says where its
+/// own would go.
 fn naming_files(error: anyhow::Error, accounts: &Accounts) -> anyhow::Error {
     let Accounts::Files(given) = accounts else {
         return error;
@@ -444,9 +464,7 @@ fn naming_files(error: anyhow::Error, accounts: &Accounts) -> anyhow::Error {
     if error.to_string() != "Parse TOML config error" {
         return error;
     }
-    let usual = Config::valid_default_paths();
-    let files = if given.is_empty() { &usual } else { given };
-    let names: Vec<String> = files
+    let names: Vec<String> = given
         .iter()
         .map(|path| path.display().to_string())
         .collect();

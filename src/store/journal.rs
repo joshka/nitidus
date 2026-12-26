@@ -62,6 +62,25 @@ pub enum Errand {
 }
 
 impl Errand {
+    /// The messages it takes out of their mailbox, to be given new ids, and their `Message-ID`s.
+    pub fn moving_mut(&mut self) -> Option<(&mut Selection, &[String])> {
+        match self {
+            Self::Move {
+                transfer,
+                message_ids,
+            } => Some((&mut transfer.from, message_ids)),
+            Self::Delete {
+                selection,
+                message_ids,
+            } => Some((selection, message_ids)),
+            Self::Send(_)
+            | Self::Save(_)
+            | Self::Copy { .. }
+            | Self::Label(_)
+            | Self::Flag { .. } => None,
+        }
+    }
+
     /// The messages it takes out of their mailbox, if it does.
     pub fn leaving(&self) -> Option<&Selection> {
         match self {

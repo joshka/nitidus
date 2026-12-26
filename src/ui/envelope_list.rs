@@ -52,6 +52,9 @@ pub struct EnvelopeList {
     /// What is loading, if anything.
     pub loading: Loading,
 
+    /// Why nothing could be listed, shown in place of the rows.
+    pub trouble: Option<String>,
+
     /// The ids of marked envelopes, which actions act on instead of the selection.
     marked: HashSet<String>,
 
@@ -198,6 +201,7 @@ impl EnvelopeList {
     pub fn open(&mut self, title: String, search: Option<String>) {
         self.title = title;
         self.search = search;
+        self.trouble = None;
         self.marked.clear();
         self.bundles.close_all();
         self.show(Vec::new(), Keep::Top);

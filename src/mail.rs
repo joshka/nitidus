@@ -30,7 +30,7 @@ mod pimdir_tests;
 mod tests;
 
 pub use accounts::{Accounts, OwnAccounts};
-pub use client::MailClient;
+pub use client::{Change, HeldMail, Hold, MailClient, MaskedAddress, MaskedState};
 pub use draft::{ComposeKind, Draft, ReplyScope, Submit, Template, split_addresses};
 pub use envelope::{
     Address, Envelope, EnvelopePage, FlagChange, HIDDEN, Keyword, PageQuery, RETURNED, email_of,

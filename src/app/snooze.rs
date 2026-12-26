@@ -50,18 +50,30 @@ impl App {
         }
     }
 
-    /// Puts snoozes back as they were.
-    pub(super) fn reverse_snooze(&mut self, before: Vec<(String, Option<Timestamp>)>) {
+    /// Hides each message until its time or shows it, answering how they were before.
+    pub(super) fn set_snoozes(
+        &mut self,
+        until: Vec<(String, Option<Timestamp>)>,
+    ) -> Vec<(String, Option<Timestamp>)> {
+        let each = until.into_iter();
+        each.flat_map(|(id, until)| self.boxes.snooze(&[id], until))
+            .collect()
+    }
+
+    /// Puts snoozes back as they were, answering how they were until now.
+    pub(super) fn reverse_snooze(
+        &mut self,
+        before: Vec<(String, Option<Timestamp>)>,
+    ) -> Vec<(String, Option<Timestamp>)> {
         let first = before.first().map(|(id, _)| id.clone());
-        for (id, until) in before {
-            self.boxes.snooze(&[id], until);
-        }
+        let undone = self.set_snoozes(before);
         self.show_list();
         if let Some(id) = first.and_then(|id| self.list.id_of(&id)) {
             self.list.select(&id);
             self.open_current();
         }
         self.info("Put back as it was");
+        undone
     }
 
     /// Shows the messages whose time has come since last asked.

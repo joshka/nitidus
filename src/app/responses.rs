@@ -2,6 +2,7 @@
 
 use itertools::Itertools as _;
 
+use super::masked::Masks;
 use super::triage::plural;
 use super::{App, Awaiting};
 use crate::mail::{DeleteAction, Draft, Message, MessageRef, Receipt};
@@ -17,6 +18,9 @@ impl Awaiting {
                 ListingPurpose::Check | ListingPurpose::Pass | ListingPurpose::Stock
             ),
             Self::Errand(_)
+            | Self::Hold(_)
+            | Self::HeldMail
+            | Self::TakenBack
             | Self::BringBack(_)
             | Self::Labels(_)
             | Self::QuickReply
@@ -43,6 +47,7 @@ impl App {
             }
             Response::Message(message) => self.message_arrived(settles.as_ref(), *message),
             Response::Source(message, source) => self.source_read(&message, source),
+            Response::MailChanged => self.last_check = None,
             Response::Labels(placed) => self.pick_label(placed),
             Response::Wrote(write, receipt) => self.wrote(settles.as_ref(), &write, &receipt),
             Response::BroughtBack(back, count) => self.brought_back(back, count),
@@ -53,6 +58,14 @@ impl App {
             Response::Submitted(submit, receipt) => {
                 self.submitted(settles.as_ref(), submit, &receipt);
             }
+            Response::Masks(true) => self.masks = Masks::Offered,
+            Response::Masks(false) => self.masks = Masks::Missing,
+            Response::MaskedAddresses(addresses) => self.pick_masked(addresses),
+            Response::MaskedMade(address) => self.masked_made(&address),
+            Response::MaskedSet(address, state) => self.masked_set(&address, state),
+            Response::Held(mail) => self.offered(settles.as_ref(), mail),
+            Response::HeldMail(mail) => self.pick_scheduled(mail),
+            Response::Released(message) => self.released(message),
             Response::Downloaded(paths, then) => self.downloaded(paths, then),
             Response::Failed(failure) => self.failed(settles, &failure),
         }
@@ -66,6 +79,8 @@ impl App {
             self.reply_ready(draft);
         } else if let Some(Awaiting::LetterTo(address)) = settles {
             self.letter_ready(address, draft);
+        } else if let Some(Awaiting::TakenBack) = settles {
+            self.taken_back(draft);
         } else {
             self.draft_ready(draft);
         }
@@ -168,15 +183,18 @@ impl App {
     /// A request failed: put right what counted on it, and show the error with its causes unless
     /// nobody was waiting for it.
     fn failed(&mut self, settles: Option<Awaiting>, failure: &Failure) {
-        if let Some(Awaiting::Labels(ids)) = &settles
-            && failure.reach != Reach::Refused
-        {
-            self.pick_label_offline(ids);
-            return;
+        let offline = failure.reach != Reach::Refused;
+        match &settles {
+            Some(Awaiting::Labels(ids)) if offline => return self.pick_label_offline(ids),
+            Some(Awaiting::HeldMail) if offline => return self.pick_scheduled(Vec::new()),
+            Some(Awaiting::Hold(id)) => return self.offer_failed(*id, failure),
+            _ => {}
         }
+        let explained = self.explain_empty_list(settles.as_ref(), failure);
         let quiet = match &settles {
+            _ if explained => true,
             Some(settles) => settles.is_quiet(),
-            None => failure.action == "count",
+            None => matches!(failure.action, "count" | "ask for masked addresses"),
         };
         if self.will_try_again(settles.as_ref(), failure.reach) {
             self.info(match failure.action {
@@ -204,7 +222,12 @@ impl App {
         match settles {
             Awaiting::Errand(id) => self.errand_failed(id, reach),
             Awaiting::BringBack(back) if reach != Reach::Refused => self.bring_back_later(back),
-            Awaiting::BringBack(_) | Awaiting::Labels(_) | Awaiting::LetterTo(_) => {}
+            Awaiting::BringBack(_)
+            | Awaiting::Hold(_)
+            | Awaiting::HeldMail
+            | Awaiting::TakenBack
+            | Awaiting::Labels(_)
+            | Awaiting::LetterTo(_) => {}
             Awaiting::QuickReply => self.reply_failed(),
             Awaiting::Read(asked) => self.read_failed(&asked),
             Awaiting::Ahead(asked) => self.fetched_ahead(&asked, None),

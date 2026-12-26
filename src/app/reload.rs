@@ -56,13 +56,16 @@ impl App {
     fn take_up_accounts(&mut self) {
         let new = self.accounts.clone().with_own(&self.settings.accounts);
         let old = std::mem::replace(&mut self.accounts, new);
+        if self.open_default_account() {
+            return;
+        }
         let name = self.sidebar.account.clone();
         if old.agree_on(&name, &self.accounts) {
             return;
         }
         let spec = AccountSpec {
             accounts: self.accounts.clone(),
-            account: Some(name),
+            account: self.account.clone(),
             database: self.database.clone(),
         };
         self.worker.reopen(&spec);
@@ -77,7 +80,8 @@ impl App {
 mod tests {
     use std::fs;
 
-    use super::super::tests::{app, screen, settle};
+    use super::super::App;
+    use super::super::tests::{app, screen, settings, settle, spec_of};
     use crate::cli::ThemeChoice;
     use crate::mail::{Accounts, OwnAccounts};
     use crate::ui::theme::{DARK, LIGHT, theme};
@@ -140,6 +144,29 @@ mod tests {
             screen.contains("Switch account") && screen.contains("club"),
             "{screen}"
         );
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_read_is_explained_until_it_is_put_right() {
+        let (dir, mended) = app();
+        let path = dir.path().join("config.toml");
+        let text = fs::read_to_string(&path).expect("the config");
+        fs::write(&path, "[accounts.old]\nbackend.type = \"imap\"\n").expect("written");
+        let mut spec = spec_of(&mended);
+        spec.account = None;
+        let mut app = App::new(&spec, settings(), None);
+        settle(&mut app);
+        let broken = screen(&mut app);
+
+        fs::write(&path, text).expect("written");
+        app.last_check = None;
+        app.check_when_due();
+        settle(&mut app);
+
+        let explained = broken.contains("Couldn't load mail") && !broken.contains("Loading");
+        assert!(explained && broken.contains("no account"), "{broken}");
+        assert_eq!(app.sidebar.account, "demo");
+        assert!(app.list.len() > 0 && app.list.trouble.is_none());
     }
 
     #[test]

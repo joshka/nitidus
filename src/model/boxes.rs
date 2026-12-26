@@ -10,7 +10,9 @@ use anyhow::Result;
 use jiff::Timestamp;
 
 use super::{Change, EffectId, Effects, Extent, Mirror, Pass, Query, row_id};
-use crate::mail::{Envelope, EnvelopePage, HIDDEN, Keyword, Message, Placed, RETURNED, Receipt};
+use crate::mail::{
+    Envelope, EnvelopePage, HIDDEN, Keyword, Message, MessageRef, Placed, RETURNED, Receipt,
+};
 use crate::store::Store;
 use crate::worker::Ticket;
 
@@ -202,17 +204,8 @@ impl Boxes {
     /// The conversation `envelope` of `mailbox` belongs to, from every copy at hand, oldest first,
     /// each message with its mailbox.
     pub fn conversation(&self, mailbox: &str, envelope: &Envelope) -> Vec<(String, Envelope)> {
-        let mut ids: HashSet<&str> = links_of(envelope).collect();
-        let mut known = 0;
-        while ids.len() > known {
-            known = ids.len();
-            for (_, other) in self.all_copies() {
-                if links_of(other).any(|id| ids.contains(id)) {
-                    ids.extend(links_of(other));
-                }
-            }
-        }
-        let mut found: HashMap<&str, (&str, &Envelope)> = HashMap::new();
+        let ids = self.linked_to(envelope);
+        let mut found = HashMap::new();
         for (place, other) in self.all_copies() {
             let id = other.message_id.as_deref().unwrap_or(&other.id);
             let related = links_of(other).any(|id| ids.contains(id));
@@ -220,7 +213,11 @@ impl Boxes {
                 found.insert(id, (place, other));
             }
         }
-        let owned = |(place, envelope): (&str, &Envelope)| (place.to_owned(), envelope.clone());
+        let owned = |(place, envelope): (&str, &Envelope)| {
+            let mut envelope = envelope.clone();
+            self.effects.show_flags(place, &mut envelope);
+            (place.to_owned(), envelope)
+        };
         let mut messages: Vec<(String, Envelope)> = found.into_values().map(owned).collect();
         messages.sort_by_key(|(_, envelope)| envelope.date);
         messages
@@ -262,6 +259,47 @@ impl Boxes {
                 mailboxes: holding(id),
             })
             .collect()
+    }
+
+    /// The `Message-ID`s tied to `envelope` by what answers what, in every copy at hand.
+    fn linked_to<'a>(&'a self, envelope: &'a Envelope) -> HashSet<&'a str> {
+        let mut ids: HashSet<&str> = links_of(envelope).collect();
+        let mut known = 0;
+        while ids.len() > known {
+            known = ids.len();
+            for (_, other) in self.all_copies() {
+                if links_of(other).any(|id| ids.contains(id)) {
+                    ids.extend(links_of(other));
+                }
+            }
+        }
+        ids
+    }
+
+    /// The conversation of `envelope`, which is `place`, as the user left it; at least itself.
+    pub fn conversation_of(
+        &self,
+        place: &MessageRef,
+        envelope: &Envelope,
+    ) -> Vec<(String, Envelope)> {
+        let mut messages = self.conversation(&place.mailbox, envelope);
+        if !messages.iter().any(|(_, message)| message.id == place.id) {
+            let id = place.id.clone();
+            let itself = Envelope {
+                id,
+                ..envelope.clone()
+            };
+            messages.push((place.mailbox.clone(), itself));
+        }
+        messages
+    }
+
+    /// Whether any message at hand is of a muted conversation.
+    pub fn any_muted(&self) -> bool {
+        self.effects.flags(Keyword::Muted)
+            || self
+                .all_copies()
+                .any(|(_, envelope)| envelope.has(Keyword::Muted))
     }
 
     /// The first `count` messages of the copy of `mailbox`.

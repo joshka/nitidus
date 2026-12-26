@@ -7,12 +7,14 @@ use ratatui::crossterm::event::KeyEvent;
 
 use super::App;
 use super::finder::Found;
+use super::masked::MaskedChoice;
+use super::outbox::Scheduled;
 use super::quick_reply::QuickReply;
 use super::recipients::Header;
 use super::rules::MakingRule;
 use super::when::{Choice, Waits};
 use crate::cli::ThemeChoice;
-use crate::mail::{Placed, Selection};
+use crate::mail::{MaskedAddress, Placed, Selection};
 use crate::model::{Query, Rule};
 use crate::ui::overlay::{Confirm, Outcome, Picker, Prompt, Recipients};
 use crate::ui::reader::Drawer;
@@ -53,8 +55,14 @@ pub enum Overlay {
     /// A rule being made.
     Rule(MakingRule),
 
-    /// Drafts waiting to be sent, by errand.
-    Scheduled(Picker<i64>),
+    /// Messages waiting to be sent.
+    Scheduled(Picker<Scheduled>),
+
+    /// Masked addresses.
+    Masked(Picker<MaskedAddress>),
+
+    /// What to do with a masked address.
+    MaskedChoice(Picker<MaskedChoice>, MaskedAddress),
 
     /// The addresses of a draft's header, being typed.
     Recipients(Recipients, Header),
@@ -138,6 +146,9 @@ pub enum PromptFor {
 
     /// A file to attach to the draft.
     Attach,
+
+    /// What a new masked address is for.
+    MaskedAddress,
 }
 
 /// What a yes is for.
@@ -163,6 +174,7 @@ pub enum ConfirmFor {
 
 impl App {
     /// Gives `key` to the open panel, which stays open, closes, or answers.
+    #[expect(clippy::too_many_lines, reason = "one arm per overlay")]
     pub(super) fn on_overlay_key(&mut self, overlay: Overlay, key: KeyEvent) {
         match overlay {
             Overlay::Help => {}
@@ -177,6 +189,10 @@ impl App {
             Overlay::Attachment(picker, then) => self.on_attachment_key(picker, then, key),
             Overlay::Rule(making) => self.on_rule_key(making, key),
             Overlay::Scheduled(picker) => self.on_scheduled_key(picker, key),
+            Overlay::Masked(picker) => self.on_masked_key(picker, key),
+            Overlay::MaskedChoice(picker, address) => {
+                self.on_masked_choice_key(picker, address, key);
+            }
             Overlay::Recipients(field, header) => self.on_recipients_key(field, header, key),
             Overlay::Sender(picker) => self.on_sender_key(picker, key),
             Overlay::QuickReply(reply) => self.on_quick_reply_key(reply, key),
@@ -207,11 +223,11 @@ impl App {
     }
 
     /// A key for the picker of drafts waiting to be sent.
-    fn on_scheduled_key(&mut self, mut picker: Picker<i64>, key: KeyEvent) {
+    fn on_scheduled_key(&mut self, mut picker: Picker<Scheduled>, key: KeyEvent) {
         match picker.handle(key) {
             Outcome::Open => self.overlay = Some(Overlay::Scheduled(picker)),
             Outcome::Cancelled => {}
-            Outcome::Done(id) => self.undo_errand(id),
+            Outcome::Done(which) => self.unschedule(which),
         }
     }
 
@@ -265,6 +281,7 @@ impl App {
             PromptFor::CreateMailbox => self.create_mailbox(text),
             PromptFor::RenameMailbox(mailbox) => self.rename_mailbox(mailbox, text),
             PromptFor::Attach => self.attach(&text),
+            PromptFor::MaskedAddress => self.make_masked(&text),
         }
     }
 

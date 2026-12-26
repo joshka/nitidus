@@ -43,7 +43,7 @@ nitidus demo             # a fake Maildir account, no login needed
 - Every backend Himalaya supports, configured beside the other settings; switch accounts with `A`.
 - Mailboxes: browse, create, rename, delete. The envelope list pages through the whole mailbox,
   groups by date or by thread (`T`), shows one line per message when compact (`C`), and picks up new
-  mail every 30 seconds.
+  mail as it arrives over JMAP, or every 30 seconds.
 - Instant and offline: mail that was listed or read is kept in a local database, so mailboxes open
   at once and stay readable without a connection. Moves, flags and mail written offline wait, and go
   out when the connection returns.
@@ -71,6 +71,8 @@ nitidus demo             # a fake Maildir account, no login needed
   attach files, and send, send later or save. Sending goes through Himalaya (SMTP, JMAP, Gmail,
   Graph). A reply goes out from whichever of your addresses it was written to, and `f` on the review
   screen picks another. A draft being written survives a crash.
+- Masked addresses, where the account has them (Fastmail): make one for a site, see what each gets,
+  and stop the mail of one that gets junk. They are in the `ctrl-k` box.
 - One box (`ctrl-k` or `:`) for any command, mailbox, view, person to write to or hear from, or
   search, and the mouse for clicking and scrolling.
 - Themes: dark, light and four after well-known palettes, tried on as you pick (`P`), all with text
@@ -88,13 +90,14 @@ nitidus demo             # a fake Maildir account, no login needed
 | `a` `d` `m` `y`                   | archive, delete, move to…, copy to…                                     |
 | `+`                               | add or take off a label (JMAP accounts, where labels are mailboxes)     |
 | `!`                               | report spam; in the spam mailbox, not spam                              |
-| `u`                               | undo                                                                    |
+| `u` `&`                           | undo, redo                                                              |
 | `w`                               | hide until later                                                        |
+| `~`                               | mute the conversation: archive it and what is added later (JMAP, IMAP)  |
 | `M` `X`                           | make a rule from this message, run the rules here                       |
 | `x` (or `space`), `V`, `*`        | mark, mark all, mark messages like this                                 |
 | `c`, `r` `R`, `F`, `e`            | compose, reply / reply all, forward, edit a draft                       |
 | `Q`                               | quick reply: `ctrl-s` sends, `ctrl-o` opens the editor, `esc` reviews   |
-| `O`                               | drafts waiting to be sent                                               |
+| `O`                               | messages waiting to be sent later                                       |
 | `E`, `ctrl-e`, `ctrl-f`           | the whole conversation, the same at the side, find in the message       |
 | `J` `K`, `ctrl-d` `ctrl-u`        | scroll the message from the list, by lines or pages                     |
 | `.`, `U`                          | answer an invitation, copy a code or open a page; unsubscribe           |
@@ -112,17 +115,20 @@ nitidus demo             # a fake Maildir account, no login needed
 
 With `key-style = "fastmail"` in the settings, keys that mean something in Fastmail's web app do the
 same here: `y` archives, `d` or `#` deletes, `m` or `v` moves, `l` labels, `s` flags, `b` hides
-until later, `I` and `U` mark read and unread, `a` replies to all, `f` forwards, `z` undoes, `u`
-refreshes or leaves the message, `o` opens, and `j` and `k` in a message go to the next and previous
-one. The rest stay as above, and a command whose key was taken has another; `?` shows them all.
+until later, `M` mutes, `I` and `U` mark read and unread, `a` replies to all, `f` forwards, `z`
+undoes, `u` refreshes or leaves the message, `o` opens, and `j` and `k` in a message go to the next
+and previous one. The rest stay as above, and a command whose key was taken has another; `?` shows
+them all.
 
 The composer opens your `$VISUAL` / `$EDITOR` on a plain file: headers (`To:`, `Cc:`, `Bcc:`,
 `Subject:`, and `Attach:` lines naming files), a blank line, then the body. Back in nitidus you
 review it: `s` sends, `w` sends later, `d` saves a draft, `t` `c` `b` change To, Cc and Bcc, `a`
-attaches and `A` detaches a file, `e` edits again, `x` discards. A message set to go out later does
-so while nitidus is running, whichever account is open, or when it next starts. To send it with
-nitidus closed, have cron or launchd run `nitidus send` every few minutes; it needs passwords it can
-read without asking.
+attaches and `A` detaches a file, `e` edits again, `x` discards. A message set to go out later is
+handed to the server where that can hold it (JMAP, up to the server's limit) and goes out with
+nitidus closed; until then it is in Sent. Elsewhere it goes out while nitidus is running, whichever
+account is open, or when it next starts. To send it with nitidus closed there too, have cron or
+launchd run `nitidus send` every few minutes; it needs passwords it can read without asking. `O`
+lists what waits, and opens a message again instead of sending it.
 
 ## Accounts
 
@@ -148,8 +154,9 @@ The keys are Himalaya's, so an `[accounts.…]` table from its config works unch
 [sample config](https://github.com/pimalaya/himalaya/blob/master/config.sample.toml) lists them all.
 Only the tables move: a `signature` or `display-name` above them goes into each account.
 
-Without accounts there, nitidus reads Himalaya's own config, `~/.config/himalaya/config.toml`. The
-two are never combined. `--config` names a Himalaya config to use instead of either.
+Without accounts there, nitidus reads Himalaya's own config, `~/.config/himalaya/config.toml`, or
+the first other place Himalaya looks that has one. No two of these files are ever combined.
+`--config` names a Himalaya config to use instead of either.
 
 ## Settings
 
@@ -177,7 +184,7 @@ width = 84                # the most columns a message is wrapped to
 seconds = 5
 
 [sync]
-check-every = 30          # seconds
+check-every = 30          # seconds; JMAP servers also say at once when mail arrives
 limit = 10000             # newest messages kept per mailbox; searches reach the rest
 keep = 100                # newest messages of each mailbox fetched to read offline
 

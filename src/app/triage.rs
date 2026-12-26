@@ -21,6 +21,7 @@ impl App {
             Triage::Spam if self.in_role(Role::Junk) => self.not_spam(),
             Triage::Spam => self.report_spam(),
             Triage::Later => self.wake_or_pick(),
+            Triage::Mute => self.toggle_mute(),
             Triage::MakeRule => self.make_rule(),
             Triage::RunRules => self.confirm_rules(),
             Triage::MoveTo => self.pick_destination(PickFor::MoveTo),
@@ -59,12 +60,8 @@ impl App {
             keyword,
             change,
         };
-        let opposite = match change {
-            FlagChange::Add => FlagChange::Remove,
-            FlagChange::Remove => FlagChange::Add,
-        };
         let reverse = self.selections_of(&changing).into_iter();
-        let reverse = reverse.map(|selection| Undo::Flag(update(selection, opposite)));
+        let reverse = reverse.map(|selection| Undo::Flag(update(selection, change.opposite())));
         self.outbox.remember(Undo::Several(reverse.collect()));
         for selection in self.selections_of(&targets) {
             self.send_flag(update(selection, change));

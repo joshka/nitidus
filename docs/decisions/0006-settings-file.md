@@ -13,6 +13,11 @@ One file is all a user has to write. Sharing Himalaya's gained little: its confi
 major versions, and `himalaya` 1.2 opens no account written for the version 3 nitidus is built on.
 
 - The two files are never combined, so an account comes from one place that can be named.
+- Himalaya reads every config it finds in its usual places as one. nitidus reads only one, so that a
+  file left by an older Himalaya, which version 3 can't read, doesn't spoil the current one. It
+  takes the first there is: `$XDG_CONFIG_HOME/himalaya/config.toml`, the same under `~/.config`, the
+  platform's own place (`~/Library/Application Support` on macOS), then `~/.himalayarc`. Someone who
+  splits a config over several names each with `--config`.
 - Files named with `--config` replace both, which is also how the demo keeps the user's accounts
   out.
 - Himalaya's commands only read files. Writing one for them would put a second copy of a password on

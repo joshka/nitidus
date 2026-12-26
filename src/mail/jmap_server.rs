@@ -95,10 +95,17 @@ fn converse(
     let mut reader = BufReader::new(stream);
     let mut answered = 0;
     while keeps != Keeps::Answers(answered) {
-        let Some(body) = request(&mut reader) else {
+        let Some((target, body)) = request(&mut reader) else {
             return;
         };
+        if target.starts_with("/events") {
+            push(stream);
+            return;
+        }
         let reply = match serde_json::from_slice::<Value>(&body) {
+            _ if target.starts_with("/upload") => {
+                json!({"accountId": "A", "blobId": "B", "type": "message/rfc822", "size": 1})
+            }
             Ok(request) => responses(&request, calls, answer),
             Err(_) => session(url),
         };
@@ -112,9 +119,25 @@ fn converse(
     }
 }
 
-/// The body of the next request, empty for a `GET`, or `None` once the client hung up.
-fn request(reader: &mut BufReader<&TcpStream>) -> Option<Vec<u8>> {
+/// Pushes a keep-alive and one change, then hangs up.
+fn push(mut stream: &TcpStream) {
+    let events = [
+        "event: ping\ndata: {\"interval\":60}\n\n",
+        "event: state\ndata: {\"@type\":\"StateChange\",\"changed\":{\"A\":{\"Email\":\"2\"}}}\n\n",
+    ];
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked";
+    write!(stream, "{head}\r\n\r\n").expect("the head");
+    for event in events {
+        write!(stream, "{:x}\r\n{event}\r\n", event.len()).expect("an event");
+    }
+}
+
+/// Where the next request goes and its body, empty for a `GET`, or `None` once the client hung up.
+fn request(reader: &mut BufReader<&TcpStream>) -> Option<(String, Vec<u8>)> {
     let mut length = 0;
+    let mut first = String::new();
+    reader.read_line(&mut first).ok()?;
+    let target = first.split(' ').nth(1)?.to_owned();
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line).ok()? == 0 {
@@ -130,7 +153,7 @@ fn request(reader: &mut BufReader<&TcpStream>) -> Option<Vec<u8>> {
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).ok()?;
-    Some(body)
+    Some((target, body))
 }
 
 /// The answers to every method call of `request`.
@@ -154,13 +177,17 @@ fn responses(
 /// The session: where things are and what the server can do.
 fn session(url: &str) -> Value {
     let mail = "urn:ietf:params:jmap:mail";
+    let masked = "https://www.fastmail.com/dev/maskedemail";
+    let submission = "urn:ietf:params:jmap:submission";
     json!({
         "username": "rae",
         "accounts": { "A": {
-            "name": "rae", "isPersonal": true, "isReadOnly": false, "accountCapabilities": { mail: {} },
+            "name": "rae", "isPersonal": true, "isReadOnly": false, "accountCapabilities": {
+                mail: {}, submission: { "maxDelayedSend": 86400 },
+            },
         } },
-        "primaryAccounts": { mail: "A" },
-        "capabilities": { "urn:ietf:params:jmap:core": {}, mail: {} },
+        "primaryAccounts": { mail: "A", submission: "A", masked: "A" },
+        "capabilities": { "urn:ietf:params:jmap:core": {}, mail: {}, submission: {} },
         "apiUrl": format!("{url}/api"),
         "downloadUrl": format!("{url}/download/{{accountId}}/{{blobId}}/{{name}}?type={{type}}"),
         "uploadUrl": format!("{url}/upload/{{accountId}}"),

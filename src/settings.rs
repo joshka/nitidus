@@ -331,6 +331,16 @@ impl Settings {
     }
 }
 
+/// Where Himalaya's config may be, by the rule nitidus's own settings go by: under
+/// `$XDG_CONFIG_HOME` when that is set, then under `~/.config`.
+pub fn himalaya_configs() -> [PathBuf; 2] {
+    let file = "himalaya/config.toml";
+    [
+        home_dir("XDG_CONFIG_HOME", ".config").join(file),
+        home().join(".config").join(file),
+    ]
+}
+
 /// What `error` says and the line of `text` it is on. By itself it would quote that line, which may
 /// hold a password.
 fn without_source(error: &toml::de::Error, text: &str) -> anyhow::Error {
@@ -388,8 +398,12 @@ fn home_dir(variable: &str, fallback: &str) -> PathBuf {
     let named = env::var_os(variable)
         .map(PathBuf::from)
         .filter(|dir| dir.is_absolute());
-    let home = || PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(fallback);
-    named.unwrap_or_else(home)
+    named.unwrap_or_else(|| home().join(fallback))
+}
+
+/// The home directory, empty when `$HOME` isn't set.
+fn home() -> PathBuf {
+    PathBuf::from(env::var_os("HOME").unwrap_or_default())
 }
 
 #[cfg(test)]
