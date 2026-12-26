@@ -3,6 +3,7 @@
 use super::App;
 use super::action::MailboxAction;
 use super::overlay::{ConfirmFor, Overlay, PickFor, PromptFor};
+use crate::mail::Accounts;
 use crate::ui::overlay::{Confirm, Picker, Prompt};
 use crate::ui::sidebar::Sidebar;
 use crate::worker::{AccountSpec, MailboxRename, Request};
@@ -82,6 +83,17 @@ impl App {
         self.request("Loading mailboxes", Request::Mailboxes);
     }
 
+    /// Finds out which accounts there are, to ask which to switch to. Those in the settings are
+    /// known here; the open connection may be older than the last change to them.
+    pub(super) fn list_accounts(&mut self) {
+        if let Accounts::Own(own) = &self.accounts {
+            let names = own.names().map(|(name, _)| name.to_owned()).collect();
+            self.pick_account(names);
+        } else {
+            self.request("Listing accounts", Request::Accounts);
+        }
+    }
+
     /// Asks which account to switch to.
     pub(super) fn pick_account(&mut self, accounts: Vec<String>) {
         let items = accounts
@@ -101,13 +113,15 @@ impl App {
         }
         self.finish_writes();
         let spec = AccountSpec {
-            config: self.config.clone(),
+            accounts: self.accounts.clone(),
             account: Some(name.to_owned()),
             database: self.database.clone(),
         };
         *self = Self {
             sidebar: Sidebar::new(name.to_owned(), self.sidebar.views().to_vec()),
             stacked: self.stacked,
+            measure: self.measure,
+            sidebar_place: self.sidebar_place,
             ..Self::new(&spec, self.settings.clone(), None)
         };
         self.info(format!("Switched to {name}"));

@@ -64,6 +64,14 @@ pub enum Overlay {
     Confirm(Confirm, ConfirmFor),
 }
 
+impl Overlay {
+    /// Whether the screen behind fades. Not while the message under a quick reply is being read,
+    /// nor for the hints between two keys, where it would flash.
+    pub(super) const fn dims_the_screen(&self) -> bool {
+        !matches!(self, Self::QuickReply(_) | Self::Go | Self::Copy)
+    }
+}
+
 /// What a picked item is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickFor {

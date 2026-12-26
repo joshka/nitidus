@@ -13,7 +13,7 @@ mod request;
 mod response;
 
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, Sender};
 
 use self::lanes::{Answer, Lanes};
 pub use self::lanes::{Lane, Ticket};
@@ -22,13 +22,16 @@ pub use self::request::{
     AfterDownload, BringBack, Download, Listing, ListingPurpose, MailboxRename, Opening, Request,
 };
 pub use self::response::{Failure, Response, Write};
-use crate::mail::MailClient;
 pub use crate::mail::Reach;
+use crate::mail::{Accounts, MailClient};
 
 /// The app's end of the worker threads.
 pub struct Worker {
     /// Where requests go in.
     lanes: Lanes,
+
+    /// Where the lanes put their answers.
+    outbox: Sender<Answer>,
 
     /// Answers from every lane.
     answers: Receiver<Answer>,
@@ -40,8 +43,8 @@ pub struct Worker {
 /// Which account the worker's sessions open.
 #[derive(Clone)]
 pub struct AccountSpec {
-    /// Himalaya config files; Himalaya's default when empty.
-    pub config: Vec<PathBuf>,
+    /// Where the accounts are written.
+    pub accounts: Accounts,
 
     /// The account name; the default account when `None`.
     pub account: Option<String>,
@@ -54,7 +57,7 @@ impl AccountSpec {
     /// This spec with the default account's name when it names none. The local copy is kept by
     /// account name, and which account is the default can change.
     pub fn named(self) -> Self {
-        let find = || MailClient::new(self.config.clone(), None).default_account();
+        let find = || MailClient::new(self.accounts.clone(), None).default_account();
         let account = self.account.clone().or_else(find);
         Self { account, ..self }
     }
@@ -66,9 +69,16 @@ impl Worker {
         let (outbox, answers) = mpsc::channel();
         Self {
             lanes: Lanes::open(spec, &outbox),
+            outbox,
             answers,
             last: Ticket::default(),
         }
+    }
+
+    /// Goes on over new lanes, for an account that is written differently now. What was already
+    /// asked for is still done and answered as the account was before.
+    pub fn reopen(&mut self, spec: &AccountSpec) {
+        self.lanes = Lanes::open(spec, &self.outbox);
     }
 
     /// Queues a request, answering the ticket its answer will carry.
@@ -120,7 +130,7 @@ mod tests {
     #[test]
     fn a_failure_keeps_every_cause() {
         let mut worker = Worker::spawn(&AccountSpec {
-            config: vec!["/nonexistent/config.toml".into()],
+            accounts: Accounts::Files(vec!["/nonexistent/config.toml".into()]),
             account: None,
             database: None,
         });

@@ -24,7 +24,7 @@ impl App {
         let owing = self.boxes.settle(owing).unwrap_or_default();
         if owing.iter().any(|account| *account != self.sidebar.account) {
             let spec = AccountSpec {
-                config: self.config.clone(),
+                accounts: self.accounts.clone(),
                 account: Some(self.sidebar.account.clone()),
                 database: self.database.clone(),
             };

@@ -7,6 +7,7 @@ use crate::settings::{ReaderPlace, Settings};
 use crate::terminal;
 use crate::ui::sidebar::View;
 use crate::ui::theme::{self, theme};
+use crate::worker::{AccountSpec, Request};
 
 impl App {
     /// Reads the settings again when their file has changed. With a mistake in it, the old ones
@@ -34,6 +35,7 @@ impl App {
         if self.settings.list != old.list {
             self.list.set_up(self.settings.list);
             self.stacked = self.settings.list.reader == ReaderPlace::Below;
+            self.sidebar_place = self.settings.list.sidebar;
         }
         if self.settings.views != old.views {
             let views = self.settings.views.as_ref();
@@ -44,8 +46,30 @@ impl App {
                 self.open_mailbox();
             }
         }
+        self.take_up_accounts();
         self.show_list();
         Ok(())
+    }
+
+    /// Goes by the accounts the settings hold now. The open one is connected to again only when it
+    /// is written differently, as that may ask for a password.
+    fn take_up_accounts(&mut self) {
+        let new = self.accounts.clone().with_own(&self.settings.accounts);
+        let old = std::mem::replace(&mut self.accounts, new);
+        let name = self.sidebar.account.clone();
+        if old.agree_on(&name, &self.accounts) {
+            return;
+        }
+        let spec = AccountSpec {
+            accounts: self.accounts.clone(),
+            account: Some(name),
+            database: self.database.clone(),
+        };
+        self.worker.reopen(&spec);
+        self.request("Loading mailboxes", Request::Mailboxes);
+        if self.opened.is_some() {
+            self.refresh();
+        }
     }
 }
 
@@ -53,8 +77,9 @@ impl App {
 mod tests {
     use std::fs;
 
-    use super::super::tests::app;
+    use super::super::tests::{app, screen, settle};
     use crate::cli::ThemeChoice;
+    use crate::mail::{Accounts, OwnAccounts};
     use crate::ui::theme::{DARK, LIGHT, theme};
 
     #[test]
@@ -71,6 +96,50 @@ mod tests {
 
         assert!(!app.stacked && mistake.is_err());
         assert_eq!(app.sidebar.view_names().collect::<Vec<_>>(), ["Ada"]);
+    }
+
+    #[test]
+    fn the_open_account_is_read_again_from_where_the_settings_now_say() {
+        let (dir, mut app) = app();
+        let path = dir.path().join("config.toml");
+        app.settings.path.clone_from(&path);
+        app.accounts = Accounts::Own(OwnAccounts::default());
+        app.reload().expect("settings");
+        settle(&mut app);
+        let before = app.list.len();
+
+        let text = fs::read_to_string(&path).expect("the config");
+        let mut config: toml::Table = toml::from_str(&text).expect("a table");
+        let work = config["accounts"]["work"]["maildir"].clone();
+        config["accounts"]["demo"]["maildir"] = work;
+        fs::write(&path, config.to_string()).expect("written");
+        app.reload().expect("settings");
+        settle(&mut app);
+
+        assert!(before > 0 && app.list.len() != before, "{before} before");
+        assert!(app.notice.is_none());
+    }
+
+    #[test]
+    fn a_change_to_another_account_leaves_the_connection_alone() {
+        let (dir, mut app) = app();
+        let path = dir.path().join("config.toml");
+        app.settings.path.clone_from(&path);
+        app.accounts = Accounts::Own(OwnAccounts::default());
+        app.reload().expect("settings");
+        settle(&mut app);
+
+        let text = fs::read_to_string(&path).expect("the config");
+        fs::write(&path, format!("{text}\n[accounts.club]\n")).expect("written");
+        app.reload().expect("settings");
+
+        assert!(app.pending.is_empty());
+        app.list_accounts();
+        let screen = screen(&mut app);
+        assert!(
+            screen.contains("Switch account") && screen.contains("club"),
+            "{screen}"
+        );
     }
 
     #[test]

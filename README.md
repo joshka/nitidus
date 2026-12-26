@@ -28,9 +28,9 @@ This app is a front end to the CLI mail client [Himalaya], and is based on a Rus
 
 ## Running
 
-nitidus uses [Himalaya] 3 as a library, so it reads the same config as the `himalaya` CLI
-(`~/.config/himalaya/config.toml`) and supports every backend Himalaya does (IMAP, JMAP, Gmail,
-Microsoft Graph, Maildir, mbox, pimdir).
+nitidus uses [Himalaya] 3 as a library, so it supports every backend Himalaya does (IMAP, JMAP,
+Gmail, Microsoft Graph, Maildir, mbox, pimdir). Add an [account](#accounts) first, unless Himalaya 3
+already has one.
 
 ```shell
 nitidus                  # default account
@@ -40,7 +40,7 @@ nitidus demo             # a fake Maildir account, no login needed
 
 ## What it does
 
-- Every backend Himalaya supports, configured once in Himalaya's config; switch accounts with `A`.
+- Every backend Himalaya supports, configured beside the other settings; switch accounts with `A`.
 - Mailboxes: browse, create, rename, delete. The envelope list pages through the whole mailbox,
   groups by date or by thread (`T`), shows one line per message when compact (`C`), and picks up new
   mail every 30 seconds.
@@ -98,6 +98,8 @@ nitidus demo             # a fake Maildir account, no login needed
 | `\`, or `in:all` in a search      | search every mailbox but spam and trash                                 |
 | `ctrl-r`, `T`, `C`, `b` `z`, `t`  | refresh, threads, compact, bundles, unfold one, tidy subjects           |
 | `W`, `Z`, `i`                     | reader below or beside, one pane alone, one message at a time           |
+| `\|`                              | hide the sidebar except while it is in use                              |
+| `=`                               | wrap messages to the reading width, or to the whole pane                |
 | `n` `R` `D` (mailbox pane)        | new, rename, delete mailbox                                             |
 | `A`, `?`, `q`                     | switch account, help, quit                                              |
 
@@ -115,11 +117,38 @@ so while nitidus is running, whichever account is open, or when it next starts. 
 nitidus closed, have cron or launchd run `nitidus send` every few minutes; it needs passwords it can
 read without asking.
 
+## Accounts
+
+Accounts go in `~/.config/nitidus/config.toml`, below any [settings](#settings) that aren't in a
+table of their own:
+
+```toml
+[accounts.fastmail]
+default = true
+email = "you@example.com"
+display-name = "Your Name"
+
+imap.server = "imaps://imap.fastmail.com"
+imap.sasl.plain.username = "you@example.com"
+imap.sasl.plain.password.command = "pass show fastmail"
+
+smtp.server = "smtps://smtp.fastmail.com"
+smtp.sasl.plain.username = "you@example.com"
+smtp.sasl.plain.password.command = "pass show fastmail"
+```
+
+The keys are Himalaya's, so an `[accounts.…]` table from its config works unchanged; its
+[sample config](https://github.com/pimalaya/himalaya/blob/master/config.sample.toml) lists them all.
+Only the tables move: a `signature` or `display-name` above them goes into each account.
+
+Without accounts there, nitidus reads Himalaya's own config, `~/.config/himalaya/config.toml`. The
+two are never combined. `--config` names a Himalaya config to use instead of either.
+
 ## Settings
 
-Accounts belong to Himalaya. How nitidus shows and handles mail is in
-`~/.config/nitidus/config.toml`, which need not exist. Changes apply as soon as it is saved. These
-are the defaults, with examples for the parts that start empty:
+How nitidus shows and handles mail is in `~/.config/nitidus/config.toml` too. Every setting may be
+left out. Changes, also to accounts, apply as soon as the file is saved. These are the defaults,
+with examples for the parts that start empty:
 
 ```toml
 theme = "auto"            # auto, dark or light
@@ -128,12 +157,14 @@ mouse = "on"              # off leaves clicks and text selection to the terminal
 
 [list]
 reader = "below"          # or beside
+sidebar = "shown"         # or when-used, to hide it until you go to it
 bundles = true
 tidy-subjects = true
 
 [read]
 seen-after = 1.0          # seconds shown before a message counts as read
 fetch-ahead = 2
+width = 84                # the most columns a message is wrapped to
 
 [undo]
 seconds = 5

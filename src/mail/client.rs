@@ -18,14 +18,14 @@ use himalaya::unified::backend::Backend;
 use pimalaya_cli::error::partial_outcome_of;
 use pimalaya_cli::output::Bytes;
 use pimalaya_cli::printer::Printer;
-use pimalaya_config::toml::TomlConfig as _;
+use pimalaya_config::toml::{ConfigMissingError, TomlConfig as _};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    EnvelopePage, FlagChange, Keyword, Mailbox, Message, MessageRef, PageQuery, Reach, Receipt,
-    Selection, Transfer,
+    Accounts, EnvelopePage, FlagChange, Keyword, Mailbox, Message, MessageRef, PageQuery, Reach,
+    Receipt, Selection, Transfer,
 };
 
 /// How long a kept connection may sit unused before a write opens another. Web servers close theirs
@@ -49,6 +49,9 @@ enum Kept {
 
 /// One Himalaya session, kept for the whole run so a network client connects once.
 pub struct MailClient {
+    /// Where the account is written.
+    accounts: Accounts,
+
     /// The session; it borrows the config paths and account name for the process's lifetime.
     session: Session<'static>,
 
@@ -60,10 +63,11 @@ pub struct MailClient {
 }
 
 impl MailClient {
-    /// A session over `account` (the default one when `None`) in the files at `config_paths`.
-    /// Nothing connects until the first command.
-    pub fn new(config_paths: Vec<PathBuf>, account: Option<String>) -> Self {
-        let config_paths: &'static [PathBuf] = Vec::leak(config_paths);
+    /// A session over `account` (the default one when `None`) of `accounts`. Nothing connects until
+    /// the first command.
+    pub fn new(accounts: impl Into<Accounts>, account: Option<String>) -> Self {
+        let accounts = accounts.into();
+        let config_paths: &'static [PathBuf] = Vec::leak(accounts.files());
         let name = account.map(|name| &*String::leak(name));
         let account = SessionAccount {
             config_paths,
@@ -71,6 +75,7 @@ impl MailClient {
             backend: Backend::Auto,
         };
         Self {
+            accounts,
             session: Session {
                 account,
                 ..Session::default()
@@ -95,22 +100,30 @@ impl MailClient {
 
     /// The configured account names.
     pub fn accounts(&mut self) -> Result<Vec<String>> {
-        let listing: AccountListing = self.run(["account", "list"])?.decode()?;
-        Ok(listing
-            .accounts
-            .into_iter()
-            .map(|account| account.name)
-            .collect())
+        let listed = self.listed_accounts()?.into_iter();
+        Ok(listed.map(|account| account.name).collect())
     }
 
     /// The name of the account used when none is named; `None` when the config can't say, which the
     /// first real command then explains.
     pub fn default_account(&mut self) -> Option<String> {
-        let listing: AccountListing = self.run(["account", "list"]).ok()?.decode().ok()?;
-        let mut accounts = listing.accounts.into_iter();
+        let mut accounts = self.listed_accounts().ok()?.into_iter();
         accounts
             .find(|account| account.default)
             .map(|account| account.name)
+    }
+
+    /// The configured accounts. Himalaya's command lists only those in files.
+    fn listed_accounts(&mut self) -> Result<Vec<AccountName>> {
+        if let Accounts::Own(own) = &self.accounts {
+            let names = own.names().map(|(name, default)| AccountName {
+                name: name.to_owned(),
+                default,
+            });
+            return Ok(names.collect());
+        }
+        let listing: AccountListing = self.run(["account", "list"])?.decode()?;
+        Ok(listing.accounts)
     }
 
     /// The account's mailboxes.
@@ -387,19 +400,28 @@ impl MailClient {
             ..Captured::default()
         };
         let line = Line::try_parse_from(argv).map_err(|error| anyhow!("{error}"))?;
-        let result = line.command.execute(&mut printer, &mut self.session);
+        let command = argv.first().copied().unwrap_or_default();
+        let supplied = self.accounts.supply(&mut self.session, command);
+        let result = supplied.and_then(|()| line.command.execute(&mut printer, &mut self.session));
         self.used = Instant::now();
         match result {
             Ok(()) => Ok(printer),
             Err(error) if partial_outcome_of(&error).is_some() => Ok(printer),
-            Err(error) => Err(naming_files(error, self.session.account.config_paths)),
+            Err(error) => Err(naming_files(error, &self.accounts)),
         }
     }
 }
 
 /// `error`, naming the config files when it is about several. Himalaya reads every file it finds in
-/// its usual places as one, and an error in the whole names none of them.
-fn naming_files(error: anyhow::Error, given: &[PathBuf]) -> anyhow::Error {
+/// its usual places as one, and an error in the whole names none of them. Without any file, it only
+/// says where its own would go.
+fn naming_files(error: anyhow::Error, accounts: &Accounts) -> anyhow::Error {
+    let Accounts::Files(given) = accounts else {
+        return error;
+    };
+    if given.is_empty() && error.is::<ConfigMissingError>() {
+        return error.context("no accounts in nitidus's settings or Himalaya's");
+    }
     if error.to_string() != "Parse TOML config error" {
         return error;
     }

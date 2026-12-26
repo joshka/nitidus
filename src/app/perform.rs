@@ -3,7 +3,6 @@
 use super::App;
 use super::action::{Action, General};
 use super::overlay::Overlay;
-use crate::worker::Request;
 
 impl App {
     /// Performs `action`.
@@ -29,10 +28,12 @@ impl App {
             General::Refresh => self.refresh(),
             General::Search => self.prompt_search(),
             General::SearchEverywhere => self.prompt_search_everywhere(),
-            General::Accounts => self.request("Listing accounts", Request::Accounts),
+            General::Accounts => self.list_accounts(),
             General::ToggleThreads => self.toggle_threads(),
             General::ToggleCompact => self.toggle_compact(),
             General::ToggleLayout => self.toggle_layout(),
+            General::ToggleWidth => self.toggle_width(),
+            General::ToggleSidebar => self.toggle_sidebar(),
             General::ToggleZoom => self.toggle_zoom(),
             General::ToggleSubjects => self.toggle_subjects(),
             General::SaveView => self.prompt_save_view(),

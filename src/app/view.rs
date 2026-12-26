@@ -12,10 +12,12 @@ use super::navigation::{Focus, Shown};
 use super::overlay::Overlay;
 use super::rules::MakingRule;
 use super::{App, keymap};
+use crate::settings::SidebarPlace;
+use crate::ui::backdrop::Backdrop;
 use crate::ui::help::Help;
 use crate::ui::layout::Placeholder;
 use crate::ui::progress::Progress;
-use crate::ui::reader::ChipKeys;
+use crate::ui::reader::{ChipKeys, Measure};
 use crate::ui::status::Status;
 use crate::ui::theme;
 use crate::ui::topbar::TopBar;
@@ -25,6 +27,9 @@ const THREE_PANES: u16 = 110;
 
 /// The width of a message shown alone.
 const ONE_BY_ONE_WIDTH: u16 = 92;
+
+/// The narrowest a message can be set to wrap.
+const NARROWEST: u16 = 20;
 
 /// The sidebar's width.
 const SIDEBAR_WIDTH: u16 = 22;
@@ -57,8 +62,15 @@ impl App {
         frame.render_widget(self.top_bar(), top);
         self.panes = Panes::default();
         self.reader.keys = chip_keys();
+        self.reader.widest = match self.measure {
+            Measure::Set => Some(self.settings.read.width.max(NARROWEST)),
+            Measure::Pane => None,
+        };
         self.render_main(frame, main);
         self.render_status(frame, bottom);
+        if self.overlay.as_ref().is_some_and(Overlay::dims_the_screen) {
+            frame.render_widget(Backdrop, top.union(main));
+        }
         self.render_overlay(frame, main);
     }
 
@@ -93,7 +105,7 @@ impl App {
             self.list.columns = false;
             self.reader.dense = false;
             let [sidebar, list, reader] = Layout::horizontal([
-                Constraint::Length(SIDEBAR_WIDTH),
+                Constraint::Length(self.sidebar_width()),
                 Constraint::Percentage(LIST_PERCENT),
                 Constraint::Fill(1),
             ])
@@ -107,11 +119,22 @@ impl App {
         }
     }
 
+    /// The columns the sidebar takes beside the other panes.
+    fn sidebar_width(&self) -> u16 {
+        if self.sidebar_place == SidebarPlace::Shown || self.focus == Focus::Sidebar {
+            SIDEBAR_WIDTH
+        } else {
+            0
+        }
+    }
+
     /// The sidebar, and beside it a full-width list of one-line rows over the reader.
     fn render_stacked(&mut self, frame: &mut Frame<'_>, area: Rect) {
-        let [sidebar, right] =
-            Layout::horizontal([Constraint::Length(SIDEBAR_WIDTH), Constraint::Fill(1)])
-                .areas(area);
+        let [sidebar, right] = Layout::horizontal([
+            Constraint::Length(self.sidebar_width()),
+            Constraint::Fill(1),
+        ])
+        .areas(area);
         let [list, reader] = Layout::vertical([
             Constraint::Percentage(STACKED_LIST_PERCENT),
             Constraint::Fill(1),

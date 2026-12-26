@@ -20,9 +20,6 @@ use super::movement::{Movement, Navigate};
 use super::{dates, theme};
 use crate::mail::{Address, Headers, Message, Run, Suggestion, html_lines, suggestions};
 
-/// The widest the body is drawn: mail is mostly hard-wrapped near 72–78 columns.
-const MEASURE: u16 = 84;
-
 /// Lines a page key scrolls.
 const PAGE: u16 = 15;
 
@@ -58,6 +55,9 @@ pub struct Reader {
 
     /// Whether the header card is squeezed, for a short pane.
     pub dense: bool,
+
+    /// The widest the body is drawn, `None` for as wide as the pane.
+    pub widest: Option<u16>,
 
     /// The keys its chips show.
     pub keys: ChipKeys,
@@ -98,6 +98,17 @@ impl Default for ChipKeys {
     }
 }
 
+/// How wide a message's text may be.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Measure {
+    /// As wide as the settings say, for lines that are easy to follow.
+    #[default]
+    Set,
+
+    /// As wide as the pane.
+    Pane,
+}
+
 /// What the reader shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum View {
@@ -119,6 +130,7 @@ impl Reader {
     pub fn clear(&mut self) {
         *self = Self {
             dense: self.dense,
+            widest: self.widest,
             keys: std::mem::take(&mut self.keys),
             ..Self::default()
         };
@@ -227,7 +239,10 @@ impl Reader {
         let card = self.message_card(message);
         let height = card.height().min(area.height);
         card.render(Rect { height, ..area }, buf);
-        let body = at_most_wide(below(area, height + 1).inner(Margin::new(3, 0)), MEASURE);
+        let body = at_most_wide(
+            below(area, height + 1).inner(Margin::new(3, 0)),
+            self.widest.unwrap_or(u16::MAX),
+        );
         let (lines, start) = if self.turns.is_empty() {
             (
                 own_lines(message, &self.links, &mut self.page, body.width),

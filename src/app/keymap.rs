@@ -106,6 +106,8 @@ const GLOBAL: &[Binding] = &[
     bind(&[ch('C')], Action::General(General::ToggleCompact)),
     bind(&[ch('W')], Action::General(General::ToggleLayout)),
     bind(&[ch('Z')], Action::General(General::ToggleZoom)),
+    bind(&[ch('|')], Action::General(General::ToggleSidebar)),
+    bind(&[ch('=')], Action::General(General::ToggleWidth)),
     bind(&[ch('t')], Action::General(General::ToggleSubjects)),
     bind(&[ch('v')], Action::General(General::SaveView)),
     bind(&[ch('u')], Action::General(General::Undo)),
@@ -482,8 +484,9 @@ const HELP: &[(&str, &[HelpLine])] = &[
                 &[
                     Action::General(General::ToggleLayout),
                     Action::General(General::ToggleZoom),
+                    Action::General(General::ToggleSidebar),
                 ],
-                "reader place / pane alone",
+                "reader place / alone / sidebar",
             ),
             (
                 Context::List,
@@ -568,6 +571,11 @@ const HELP: &[(&str, &[HelpLine])] = &[
                 Context::List,
                 &[Action::Read(ReadAction::Find)],
                 "find in the message",
+            ),
+            (
+                Context::List,
+                &[Action::General(General::ToggleWidth)],
+                "reading width / whole pane",
             ),
             (
                 Context::List,
@@ -726,6 +734,14 @@ const COMMANDS: &[(Action, &str)] = &[
     (
         Action::General(General::ToggleZoom),
         "This pane alone, or all",
+    ),
+    (
+        Action::General(General::ToggleSidebar),
+        "Hide or keep the sidebar",
+    ),
+    (
+        Action::General(General::ToggleWidth),
+        "Reading width or whole pane",
     ),
     (
         Action::General(General::ToggleSubjects),

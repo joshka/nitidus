@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
 use himalaya::account::context::Account;
-use himalaya::cli::resolve_account;
 
 use super::{Format, MailClient};
 use crate::mail::draft::{Thread, template_argv};
@@ -57,10 +56,9 @@ impl MailClient {
         Ok(template)
     }
 
-    /// The account as the config files describe it.
+    /// The account as it is written.
     fn configured_account(&self) -> Result<Account> {
-        let account = self.session.account;
-        let (shared, _, own) = resolve_account(account.config_paths, account.name)?;
+        let (shared, _, own) = self.accounts.resolve(self.session.account.name)?;
         Ok(Account::from(shared).merge(Account::from(own)))
     }
 

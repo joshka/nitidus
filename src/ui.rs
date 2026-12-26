@@ -3,6 +3,7 @@
 //! Panels are told apart by background tint, never borders, and every color comes from
 //! [`mod@theme`]. See `docs/conventions/ui.md`.
 
+pub mod backdrop;
 pub mod card;
 pub mod composer;
 pub mod dates;

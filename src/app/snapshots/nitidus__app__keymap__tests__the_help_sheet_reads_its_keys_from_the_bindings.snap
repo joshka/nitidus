@@ -21,7 +21,7 @@ expression: "help.join(\"\\n\")"
          *  mark messages like this
          T  thread view
          C  compact rows
-       W Z  reader place / pane alone
+     W Z |  reader place / alone / sidebar
          t  tidy / full subjects
          z  unfold / fold bundle
          b  bundle notifications
@@ -35,6 +35,7 @@ expression: "help.join(\"\\n\")"
        o S  open / save attachments
          E  whole conversation
     ctrl-f  find in the message
+         =  reading width / whole pane
        L B  links / open in browser
        1 9  first … ninth link
        . U  copy code or open page / unsubscribe

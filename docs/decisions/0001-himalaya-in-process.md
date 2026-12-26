@@ -10,7 +10,8 @@ argv nitidus builds) over one `Session`, and decodes their `--json` output into 
   Its Rust types change between releases; the JSON doesn't without notice.
 - One seam gives every backend Himalaya supports (IMAP, JMAP, Gmail, Graph, Maildir, mbox, pimdir)
   and its sending, MIME building, threading headers and config, with no code of ours.
-- The Himalaya CLI and nitidus share one config file.
+- Accounts are written with Himalaya's keys, which it reads and documents. Where they are written is
+  [decision 6](0006-settings-file.md).
 
 ## Consequences
 

@@ -16,6 +16,7 @@ use anyhow::{Context, Result};
 use jiff::ZonedDateTime;
 use tempfile::TempDir;
 
+use crate::mail::Accounts;
 use crate::worker::AccountSpec;
 
 /// The demo address, which the SMTP sink delivers back to the inbox.
@@ -61,7 +62,7 @@ impl Demo {
     /// The demo account named `name`, the personal one when `None`.
     pub fn account(&self, name: Option<String>) -> AccountSpec {
         AccountSpec {
-            config: vec![self.config.clone()],
+            accounts: Accounts::Files(vec![self.config.clone()]),
             account: Some(name.unwrap_or_else(|| "demo".into())),
             database: Some(self.config.with_file_name("nitidus.db")),
         }

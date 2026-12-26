@@ -2,8 +2,9 @@
 
 - Reach mail only through Himalaya's commands, run in-process with an argv nitidus builds, and
   decode their `--json` output. That output is Himalaya's versioned contract; its Rust types are
-  not, so nitidus never imports them. The one exception is the account's address and signature,
-  which no command prints.
+  not, so nitidus avoids them. The exceptions are the account's address and signature, which no
+  command prints, and `src/mail/accounts.rs`, which opens accounts written in nitidus's settings
+  ([decision 6](../decisions/0006-settings-file.md)).
 - Build an argv one value per element and put `--` before ids and paths, so no value is read as a
   flag or split like a shell line. Pass message bodies through a temporary file, never inline.
 - Let Himalaya build and send messages. Compose, reply, and forward start from its JSON template and

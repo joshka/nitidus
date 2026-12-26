@@ -292,7 +292,7 @@ mod tests {
     use super::*;
     use crate::app::action::{ComposeAction, DraftAction};
     use crate::app::compose::Drafting;
-    use crate::app::tests::{app, press, settings, settle, spec};
+    use crate::app::tests::{app, press, settings, settle, spec_of};
     use crate::mail::Keyword;
     use crate::worker::{Failure, Response, Ticket};
 
@@ -504,7 +504,7 @@ mod tests {
         app.finish_writes();
         let said = app.left_waiting().unwrap_or_default();
         assert!(said.contains("3 changes"), "{said}");
-        let config = spec(app.config[0].clone());
+        let config = spec_of(&app);
         drop(app);
 
         let mut app = App::new(&config, settings(), None);
