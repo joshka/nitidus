@@ -137,6 +137,17 @@ impl EnvelopeList {
         notes
     }
 
+    /// Selects the message drawn at `row` of the list, answering whether that changed the
+    /// selection.
+    pub fn click(&mut self, row: u16) -> bool {
+        let header = if self.columns { 1 } else { HEADER_LINES };
+        let Some(line) = row.checked_sub(header) else {
+            return false;
+        };
+        let under = self.layout().row_at(self.offset + usize::from(line));
+        under.is_some_and(|index| std::mem::replace(&mut self.selected, index) != index)
+    }
+
     /// The layout of the current envelopes.
     fn layout(&self) -> ListLayout {
         let sections = self

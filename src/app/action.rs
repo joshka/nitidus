@@ -136,6 +136,15 @@ pub enum Triage {
     /// Move to the trash, or delete for good from inside it.
     Delete,
 
+    /// Hide until a time picked from a list, or show a hidden message again.
+    Later,
+
+    /// Make a rule from the selected message.
+    MakeRule,
+
+    /// Run the rules on the open mailbox.
+    RunRules,
+
     /// Move to a mailbox picked from a list.
     MoveTo,
 
@@ -160,6 +169,9 @@ pub enum ComposeAction {
 
     /// Open a saved draft again.
     EditDraft,
+
+    /// List the drafts waiting to be sent.
+    Scheduled,
 }
 
 /// Reading beyond the message text.
@@ -188,6 +200,12 @@ pub enum ReadAction {
 
     /// Show or hide the raw source.
     Source,
+
+    /// Find text in the message.
+    Find,
+
+    /// Show the whole conversation, or the message alone.
+    Conversation,
 }
 
 /// Managing mailboxes, from the sidebar.
@@ -209,6 +227,9 @@ pub enum DraftAction {
     /// Send it.
     Send,
 
+    /// Send it at a time picked from a list.
+    SendLater,
+
     /// Save it to the drafts mailbox.
     Save,
 
@@ -217,6 +238,18 @@ pub enum DraftAction {
 
     /// Attach a file.
     Attach,
+
+    /// Take an attachment off again.
+    Detach,
+
+    /// Change who it goes to.
+    To,
+
+    /// Change who gets a copy.
+    Cc,
+
+    /// Change who gets a copy without the others knowing.
+    Bcc,
 
     /// Discard it, after asking.
     Discard,

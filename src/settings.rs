@@ -4,15 +4,19 @@
 //! has a default, so the file need not exist, and a key it doesn't know is an error rather than a
 //! silent typo.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs};
 
 use anyhow::{Context, Result, anyhow};
 use serde::Deserialize;
 
 use crate::cli::ThemeChoice;
-use crate::model::Query;
+use crate::model::{Query, Rule};
+
+/// How often the settings file is looked at.
+const WATCH_EVERY: Duration = Duration::from_secs(1);
 
 /// Everything the file can say.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -39,10 +43,22 @@ pub struct Settings {
 
     /// Saved searches for the sidebar, replacing the built-in ones.
     pub views: Option<Vec<ViewSetting>>,
+
+    /// How new mail is announced.
+    pub notify: NotifySettings,
+
+    /// Keys for commands, by the name the palette gives them with dashes for spaces.
+    pub keys: BTreeMap<String, Keys>,
+
+    /// Whether clicks and the wheel are nitidus's. The terminal then selects text with Shift held.
+    pub mouse: Mouse,
+
+    /// What to do by itself with new mail in the inbox.
+    pub rules: Vec<Rule>,
 }
 
 /// How the list opens; every one of these has a key to change it for the run.
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
 pub struct ListSettings {
     /// Where the reader goes.
@@ -96,8 +112,42 @@ pub struct SyncSettings {
     pub limit: usize,
 }
 
-/// A saved search.
+/// How new mail is announced while another window is in front.
 #[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct NotifySettings {
+    /// Whether it is.
+    pub new_mail: bool,
+
+    /// A command run with a title and a text, rather than asking the terminal.
+    pub command: Option<String>,
+}
+
+/// One key or several, as `ctrl-x`, `space` or a character.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Keys {
+    /// One.
+    One(String),
+
+    /// Several.
+    Several(Vec<String>),
+}
+
+/// Whether the mouse is used.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Mouse {
+    /// It is.
+    #[default]
+    On,
+
+    /// It is left to the terminal.
+    Off,
+}
+
+/// A saved search.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct ViewSetting {
     /// The name the sidebar shows.
@@ -129,6 +179,25 @@ impl Default for ReadSettings {
 impl Default for UndoSettings {
     fn default() -> Self {
         Self { seconds: 5 }
+    }
+}
+
+impl Default for NotifySettings {
+    fn default() -> Self {
+        Self {
+            new_mail: true,
+            command: None,
+        }
+    }
+}
+
+impl Keys {
+    /// Each key's name.
+    pub fn names(&self) -> &[String] {
+        match self {
+            Self::One(name) => std::slice::from_ref(name),
+            Self::Several(names) => names,
+        }
     }
 }
 
@@ -191,6 +260,44 @@ impl Settings {
     }
 }
 
+/// Notices changes to the settings file.
+pub struct Watch {
+    /// The file.
+    path: PathBuf,
+
+    /// When it was last changed, `None` without one.
+    modified: Option<SystemTime>,
+
+    /// When it was last looked at.
+    looked: Instant,
+}
+
+impl Watch {
+    /// Watches the file at `path` from now on.
+    pub fn new(path: &Path) -> Self {
+        Self {
+            path: path.to_owned(),
+            modified: modified(path),
+            looked: Instant::now(),
+        }
+    }
+
+    /// Whether the file has changed since this last said so, looking once in a while.
+    pub fn changed(&mut self) -> bool {
+        if self.looked.elapsed() < WATCH_EVERY {
+            return false;
+        }
+        self.looked = Instant::now();
+        let modified = modified(&self.path);
+        modified != std::mem::replace(&mut self.modified, modified)
+    }
+}
+
+/// When the file at `path` was last changed.
+fn modified(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|file| file.modified()).ok()
+}
+
 /// Where the database goes: `$XDG_DATA_HOME/nitidus/mail.db`, else under `~/.local/share`.
 pub fn default_database() -> PathBuf {
     home_dir("XDG_DATA_HOME", ".local/share").join("nitidus/mail.db")
@@ -218,6 +325,20 @@ mod tests {
         let path = dir.path().join("config.toml");
         fs::write(&path, text).expect("written");
         Settings::load(&path)
+    }
+
+    #[test]
+    fn the_settings_in_the_readme_are_ones_it_takes() {
+        let readme = include_str!("../README.md");
+        let example = readme
+            .split("```toml")
+            .nth(1)
+            .and_then(|rest| rest.split("```").next())
+            .expect("an example");
+
+        let settings = settings(example).expect("settings");
+
+        assert_eq!((settings.rules.len(), settings.keys.len()), (1, 2));
     }
 
     #[test]

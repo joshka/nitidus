@@ -6,10 +6,12 @@
 //! [`view`] draws the components.
 
 mod action;
+mod arrivals;
 mod compose;
 mod go;
 mod keymap;
 mod mailboxes;
+mod mouse;
 mod navigation;
 mod notice;
 mod opening;
@@ -17,10 +19,15 @@ mod outbox;
 mod overlay;
 mod perform;
 mod reading;
+mod recipients;
+mod reload;
 mod responses;
+mod rules;
+mod snooze;
 mod sync;
 mod triage;
 mod view;
+mod when;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -30,7 +37,10 @@ use anyhow::Result;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+use self::arrivals::Attention;
 use self::compose::Drafting;
+pub use self::keymap::customize as use_keys;
+use self::mouse::Panes;
 use self::navigation::Focus;
 use self::notice::Notice;
 use self::opening::Opening;
@@ -38,8 +48,9 @@ use self::outbox::Outbox;
 use self::overlay::Overlay;
 use crate::mail::MessageRef;
 use crate::model::{Boxes, EffectId, Query};
-use crate::settings::{ReaderPlace, Settings};
+use crate::settings::{ReaderPlace, Settings, Watch};
 use crate::store::Store;
+use crate::terminal;
 use crate::ui::envelope_list::EnvelopeList;
 use crate::ui::reader::Reader;
 use crate::ui::sidebar::{Sidebar, View};
@@ -134,6 +145,15 @@ pub struct App {
     /// When the mailboxes were last counted.
     last_count: Instant,
 
+    /// Where the panes are, for the mouse.
+    panes: Panes,
+
+    /// Whether the user is looking, as far as the terminal says.
+    attention: Attention,
+
+    /// Notices changes to the settings file.
+    watch: Watch,
+
     /// Frames drawn, which turn the spinner.
     tick: usize,
 
@@ -215,6 +235,9 @@ impl App {
             last_check: Instant::now(),
             last_count: Instant::now(),
             tick: 0,
+            panes: Panes::default(),
+            attention: Attention::Here,
+            watch: Watch::new(&settings.path),
             quit: false,
             settings,
         };
@@ -231,15 +254,17 @@ impl App {
         if !kept.is_empty() {
             self.show_mailboxes(kept);
         }
+        self.reopen_left_draft();
         self.request("Loading mailboxes", Request::Mailboxes);
     }
 
     /// Runs until the user quits: draw, take worker answers, take a key, then housekeeping.
     pub fn run(mut self, terminal: &mut DefaultTerminal) -> Result<()> {
+        terminal::listen(self.settings.mouse);
         while !self.quit {
             terminal.draw(|frame| self.render(frame))?;
             self.take_responses();
-            self.take_key()?;
+            self.take_events()?;
             if self.drafting.take_edit_request() {
                 self.edit_draft(terminal)?;
             }
@@ -301,17 +326,30 @@ impl App {
         }
     }
 
-    /// Waits up to a frame for a key press and handles it.
-    fn take_key(&mut self) -> Result<()> {
+    /// Waits up to a frame for something to happen, and handles all that has, up to one that needs
+    /// the terminal.
+    fn take_events(&mut self) -> Result<()> {
         if !event::poll(FRAME)? {
             return Ok(());
         }
-        if let Event::Key(key) = event::read()?
-            && key.kind == KeyEventKind::Press
-        {
-            self.on_key(key);
+        loop {
+            self.on_event(&event::read()?);
+            let stop = self.quit || self.drafting.wants_edit();
+            if stop || !event::poll(Duration::ZERO)? {
+                return Ok(());
+            }
         }
-        Ok(())
+    }
+
+    /// A key press, the mouse, or word of whether the user is looking.
+    fn on_event(&mut self, event: &Event) {
+        match *event {
+            Event::Key(key) if key.kind == KeyEventKind::Press => self.on_key(key),
+            Event::Mouse(mouse) => self.on_mouse(mouse),
+            Event::FocusGained => self.attention = Attention::Here,
+            Event::FocusLost => self.attention = Attention::Away,
+            Event::Key(_) | Event::Paste(_) | Event::Resize(..) => {}
+        }
     }
 
     /// Ctrl-C quits anywhere; an open overlay takes the key; otherwise the keymap maps it.
@@ -334,6 +372,8 @@ impl App {
         self.send_due();
         self.mark_seen_when_due();
         self.check_when_due();
+        self.reload_when_changed();
+        self.show_woken();
         self.boxes
             .prune(self.pending.first().map(|pending| pending.ticket));
         if let Some(trouble) = self.boxes.take_trouble() {

@@ -44,33 +44,105 @@ nitidus demo             # a fake Maildir account, no login needed
 - Mailboxes: browse, create, rename, delete. The envelope list pages through the whole mailbox,
   groups by date or by thread (`T`), shows one line per message when compact (`C`), and picks up new
   mail every 30 seconds.
-- Reading: plain text and HTML, quoted text set off, attachments to open or save, a link picker, the
-  raw source, and opening the HTML part in a browser.
+- Instant and offline: mail that was listed or read is kept in a local database, so mailboxes open
+  at once and stay readable without a connection.
+- Notifications folded: conversations and runs of automated mail share a row (`b`), and subjects
+  from GitHub and CI are tidied into a repository, a result and a number (`t`).
+- Reading: plain text and HTML, quoted text set off, the whole conversation with your replies from
+  Sent (`E`), find in a message (`ctrl-f`), attachments to open or save, a link picker, and the code
+  or page a message is about on one key (`.`).
 - Triage: read, flag, archive, delete (to the trash; asks first inside it), move or copy through a
-  mailbox picker, all on one message or on several marked ones.
-- Writing: compose, reply, reply all, forward and reopen drafts in `$EDITOR`, then review, attach
-  files, and send or save. Sending goes through Himalaya (SMTP, JMAP, Gmail, Graph).
+  mailbox picker, all on one message, on marked ones, or on every message like this one (`*`).
+- Undo: a move, delete or send waits five seconds before it goes out, and `u` brings messages back
+  even after that. What had not gone out when nitidus stopped is finished by the next run.
+- Later: hide a message until this evening, Monday or any time you type (`w`). Only nitidus knows
+  about it; other mail clients still show the message.
+- Views and rules: keep a search in the sidebar (`v`), and have new mail filed by rules made from a
+  message (`M`).
+- Writing: compose, reply, reply all, forward and reopen drafts in `$EDITOR`, with recipients
+  completed from the people you write to. Then review, attach files, and send, send later or save.
+  Sending goes through Himalaya (SMTP, JMAP, Gmail, Graph). A draft being written survives a crash.
+- Every command by name (`:`), and the mouse for clicking and scrolling.
 - Themes: dark and light (`--theme`), with text contrast checked by a test.
 
 ## Keys
 
-| Keys                           | Action                                                                          |
-| ------------------------------ | ------------------------------------------------------------------------------- |
-| `j` `k` `g` `G`, `tab` `h` `l` | move, switch pane                                                               |
-| `enter`, `esc`                 | open, back / clear marks / clear search                                         |
-| `s` `f`                        | toggle read / flag                                                              |
-| `a` `d` `m` `y`                | archive, delete, move to…, copy to…                                             |
-| `x` (or `space`), `V`          | mark, mark all                                                                  |
-| `c`, `r` `R`, `F`, `e`         | compose, reply / reply all, forward, edit a draft                               |
-| `o` `S`                        | open / save attachments                                                         |
-| `L` `B` `H`                    | links, open HTML in a browser, message source                                   |
-| `/`, `ctrl-r`, `T`, `C`        | search (`from:ada is:unread has:attachment date:2d`), refresh, threads, compact |
-| `n` `R` `D` (mailbox pane)     | new, rename, delete mailbox                                                     |
-| `A`, `?`, `q`                  | switch account, help, quit                                                      |
+| Keys                              | Action                                                                  |
+| --------------------------------- | ----------------------------------------------------------------------- |
+| `j` `k` `home` `G`, `tab` `h` `l` | move, switch pane                                                       |
+| `g` then a key                    | go to a mailbox or view; `gg` is the top                                |
+| `:`                               | find any command by name                                                |
+| `enter`, `esc`                    | open, back / clear marks / clear search                                 |
+| `s` `f`                           | toggle read / flag                                                      |
+| `a` `d` `m` `y`                   | archive, delete, move to…, copy to…                                     |
+| `u`                               | undo                                                                    |
+| `w`                               | hide until later                                                        |
+| `M` `X`                           | make a rule from this message, run the rules here                       |
+| `x` (or `space`), `V`, `*`        | mark, mark all, mark messages like this                                 |
+| `c`, `r` `R`, `F`, `e`            | compose, reply / reply all, forward, edit a draft                       |
+| `O`                               | drafts waiting to be sent                                               |
+| `E`, `ctrl-f`                     | the whole conversation, find in the message                             |
+| `.`, `U`                          | copy the code or open the page a message is about, unsubscribe          |
+| `o` `S`                           | open / save attachments                                                 |
+| `L` `1`–`9` `B` `H`               | links, open one by number, open HTML in a browser, message source       |
+| `/`, `v`                          | search (`from:ada is:unread has:attachment date:2d`), keep it as a view |
+| `ctrl-r`, `T`, `C`, `b` `z`, `t`  | refresh, threads, compact, bundles, unfold one, tidy subjects           |
+| `W`, `i`                          | reader below or beside, one message at a time                           |
+| `n` `R` `D` (mailbox pane)        | new, rename, delete mailbox                                             |
+| `A`, `?`, `q`                     | switch account, help, quit                                              |
 
 The composer opens your `$VISUAL` / `$EDITOR` on a plain file: headers (`To:`, `Cc:`, `Bcc:`,
 `Subject:`, and `Attach:` lines naming files), a blank line, then the body. Back in nitidus you
-review it, then `s` sends, `d` saves a draft, `a` attaches, `e` edits again, `x` discards.
+review it: `s` sends, `w` sends later, `d` saves a draft, `t` `c` `b` change To, Cc and Bcc, `a`
+attaches and `A` detaches a file, `e` edits again, `x` discards. A message set to go out later does
+so only while nitidus is running on its account, or when it next starts.
+
+## Settings
+
+Accounts belong to Himalaya. How nitidus shows and handles mail is in
+`~/.config/nitidus/config.toml`, which need not exist. Changes apply as soon as it is saved, except
+the theme. These are the defaults, with examples for the parts that start empty:
+
+```toml
+theme = "auto"            # auto, dark or light
+mouse = "on"              # off leaves clicks and text selection to the terminal
+
+[list]
+reader = "below"          # or beside
+bundles = true
+tidy-subjects = true
+
+[read]
+seen-after = 1.0          # seconds shown before a message counts as read
+fetch-ahead = 2
+
+[undo]
+seconds = 5
+
+[sync]
+check-every = 30          # seconds
+limit = 10000             # newest messages kept per mailbox; searches reach the rest
+
+[notify]
+new-mail = true           # only while another window is in front
+# command = "terminal-notifier"   # run with a title and a text, instead of asking the terminal
+
+[keys]                    # any command, by its name in the `:` list with dashes for spaces
+archive = "e"
+quit = ["ctrl-q", "q"]
+
+[[views]]                 # these replace the built-in views
+name = "Priya"
+query = "from:priya is:unread"
+
+[[rules]]                 # for new mail in the inbox; `M` writes these for you
+match = "from:dependabot"
+do = ["read", "archive"]
+```
+
+The local copy of the mail is `~/.local/share/nitidus/mail.db`, readable only by you and not
+encrypted. Deleting it loses only what is hidden until later, a draft being written, and anything
+not sent yet.
 
 ## The demo
 

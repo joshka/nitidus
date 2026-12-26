@@ -13,6 +13,8 @@ expression: "help.join(\"\\n\")"
        n p  next / prev (reader)
        s f  toggle read / flag
        a d  archive / delete
+         w  hide until later
+       M X  make a rule / run rules
          u  undo
        m y  move / copy to…
        x V  mark / mark all
@@ -27,7 +29,10 @@ expression: "help.join(\"\\n\")"
        r R  reply / reply all
          F  forward
          e  edit draft
+         O  waiting to be sent
        o S  open / save attachments
+         E  whole conversation
+    ctrl-f  find in the message
        L B  links / open in browser
        1 9  first … ninth link
        . U  copy code or open page / unsubscribe

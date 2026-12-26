@@ -72,10 +72,14 @@ pub struct Headers {
 
 /// One leaf part; only attachments carry a file name.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-struct Part {
+pub struct Part {
+    /// The id a download takes.
+    #[serde(default)]
+    pub id: String,
+
     /// The decoded file name, `None` for an inline body part.
     #[serde(default)]
-    filename: Option<String>,
+    pub filename: Option<String>,
 }
 
 impl Message {
@@ -94,6 +98,27 @@ impl Message {
         self.parts
             .iter()
             .filter_map(|part| part.filename.as_deref())
+    }
+
+    /// Each attachment's name and the id a download takes.
+    pub fn attachment_ids(&self) -> Vec<(String, String)> {
+        let named = self
+            .parts
+            .iter()
+            .filter_map(|part| Some((part.filename.clone()?, part.id.clone())));
+        named.collect()
+    }
+
+    /// Where the sender says a subscription is ended, a page before an address.
+    pub fn unsubscribe_link(&self) -> Option<String> {
+        let header = self.headers.list_unsubscribe.as_deref()?;
+        let mut links: Vec<&str> = header
+            .split(',')
+            .map(|link| link.trim().trim_matches(['<', '>']))
+            .collect();
+        links.sort_by_key(|link| !link.starts_with("https://"));
+        let known = |link: &&str| link.starts_with("https://") || link.starts_with("mailto:");
+        links.into_iter().find(known).map(str::to_owned)
     }
 
     /// Every http(s) and mailto link in the text and HTML parts, in order, without repeats.
@@ -115,7 +140,9 @@ impl Message {
 
 /// `html` as plain text wrapped at `width`, the HTML itself when it won't parse.
 fn render_html(html: &str, width: usize) -> String {
-    let rendered = html2text::from_read(html.as_bytes(), width.max(MIN_HTML_WIDTH));
+    let rendered = html2text::config::plain_no_decorate()
+        .link_footnotes(true)
+        .string_from_read(html.as_bytes(), width.max(MIN_HTML_WIDTH));
     rendered.unwrap_or_else(|_| html.to_owned())
 }
 
@@ -165,6 +192,25 @@ mod tests {
         assert!(
             body.contains("Title") && body.contains("Body text") && !body.contains("<p>"),
             "{body}"
+        );
+    }
+
+    #[test]
+    fn html_is_rendered_without_markdown_marks() {
+        let json = serde_json::json!({ "id": "1", "headers": {}, "html": "<p>A <b>bold</b> <em>claim</em></p>" });
+        let message: Message = serde_json::from_value(json).expect("a message");
+
+        assert_eq!(message.body(40).trim(), "A bold claim");
+    }
+
+    #[test]
+    fn a_page_ends_a_subscription_before_an_address_does() {
+        let json = serde_json::json!({ "id": "1", "headers": { "listUnsubscribe": "<mailto:leave@x.test>, <https://x.test/leave>" } });
+        let message: Message = serde_json::from_value(json).expect("a message");
+
+        assert_eq!(
+            message.unsubscribe_link().as_deref(),
+            Some("https://x.test/leave")
         );
     }
 

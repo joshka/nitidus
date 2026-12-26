@@ -37,6 +37,13 @@ pub struct Merged {
 pub struct Pass {
     /// The ids listed so far, in order.
     listed: Vec<String>,
+
+    /// How many were listed when the screen last took them up.
+    shown: usize,
+
+    /// Whether messages came or went meanwhile. Pages shift then, and one may have slipped between
+    /// two, so what wasn't listed isn't taken to be gone.
+    pub disturbed: bool,
 }
 
 /// Whether something listed is all there is.
@@ -111,21 +118,26 @@ impl Mirror {
         }
     }
 
-    /// Ends a pass that listed the whole mailbox: what it didn't list is gone, answered by id.
-    pub fn finish(&mut self, pass: &Pass) -> Vec<String> {
+    /// Ends a pass over the whole mailbox, or as much of it as is kept: the copy takes the order it
+    /// was listed in, and what wasn't listed goes and is answered by id. A disturbed pass only
+    /// adds, as what it didn't list may have been missed.
+    pub fn finish(&mut self, pass: &Pass, extent: Extent) -> Vec<String> {
+        self.complete = extent == Extent::Whole;
+        if pass.disturbed {
+            return Vec::new();
+        }
         let place: HashMap<&str, usize> = pass
             .listed
             .iter()
             .enumerate()
             .map(|(place, id)| (id.as_str(), place))
             .collect();
-        let (mut kept, left): (Vec<_>, Vec<_>) = std::mem::take(&mut self.envelopes)
+        let (mut listed, unlisted): (Vec<_>, Vec<_>) = std::mem::take(&mut self.envelopes)
             .into_iter()
             .partition(|envelope| place.contains_key(envelope.id.as_str()));
-        kept.sort_by_key(|envelope| place.get(envelope.id.as_str()).copied());
-        self.envelopes = kept;
-        self.complete = true;
-        left.into_iter().map(|envelope| envelope.id).collect()
+        listed.sort_by_key(|envelope| place.get(envelope.id.as_str()).copied());
+        self.envelopes = listed;
+        unlisted.into_iter().map(|envelope| envelope.id).collect()
     }
 
     /// Makes a confirmed change to the envelopes.
@@ -152,6 +164,16 @@ impl Pass {
     pub fn page(&mut self, page: &[Envelope]) {
         self.listed
             .extend(page.iter().map(|envelope| envelope.id.clone()));
+    }
+
+    /// Whether the screen should take up what has been listed: once that has doubled. Sorting and
+    /// counting a long mailbox again for each of its pages would keep the screen from answering.
+    pub fn is_due(&mut self) -> bool {
+        let due = self.listed.len() >= self.shown * 2;
+        if due {
+            self.shown = self.listed.len();
+        }
+        due
     }
 
     /// How many messages have been listed.
@@ -244,7 +266,7 @@ mod tests {
             mirror.merge_later(page);
         }
 
-        let left = mirror.finish(&pass);
+        let left = mirror.finish(&pass, Extent::Whole);
 
         assert_eq!(
             (ids(mirror.envelopes()), left),

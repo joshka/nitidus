@@ -21,8 +21,10 @@ mod pimdir_tests;
 mod tests;
 
 pub use client::MailClient;
-pub use draft::{ComposeKind, Draft, ReplyScope, Submit, Template};
-pub use envelope::{Address, Envelope, EnvelopePage, FlagChange, Keyword, PageQuery};
+pub use draft::{ComposeKind, Draft, ReplyScope, Submit, Template, split_addresses};
+pub use envelope::{
+    Address, Envelope, EnvelopePage, FlagChange, HIDDEN, Keyword, PageQuery, RETURNED,
+};
 pub use mailbox::{Mailbox, Role};
 pub use message::{Headers, Message};
 pub use receipt::{DeleteAction, Receipt};

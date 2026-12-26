@@ -171,6 +171,30 @@ fn a_reopened_draft_replaces_itself() {
 }
 
 #[test]
+fn a_reopened_draft_keeps_its_words_files_and_blind_copies() {
+    let (dir, mut client) = demo_client();
+    let file = dir.path().join("notes é.txt");
+    std::fs::write(&file, "loops").expect("a file");
+    let template = client.template(&ComposeKind::New).expect("a template");
+    let mut draft = Draft::from_template(ComposeKind::New, template);
+    draft.bcc = vec!["grace@cobol.test".into()];
+    "Café notes = 100%".clone_into(&mut draft.subject);
+    draft.body = format!("Déjà vu = {}\n{}", "long ".repeat(40).trim(), draft.body);
+    draft.attach = vec![file];
+    client.submit(&draft, Submit::SaveDraft).expect("a save");
+    let saved = reference(&mut client, "Drafts", "Café notes = 100%");
+    let kind = ComposeKind::Draft(saved);
+
+    let reopened = client.template(&kind).expect("the saved draft");
+    let reopened = Draft::from_template(kind, reopened);
+
+    assert_eq!(reopened.body.trim_end(), draft.body.trim_end());
+    assert_eq!(reopened.bcc, draft.bcc);
+    let names: Vec<String> = reopened.attachment_names().collect();
+    assert_eq!(names, ["notes é.txt"]);
+}
+
+#[test]
 fn a_forward_carries_the_attachments() {
     let (_dir, mut client) = demo_client();
     let source = reference(&mut client, "INBOX", "Difference engine no. 2 - drawings");
@@ -190,7 +214,7 @@ fn attachments_download_to_the_given_directory() {
     std::fs::create_dir_all(&out).expect("the download directory");
 
     let paths = client
-        .download_attachments(&message, &out)
+        .download_attachments(&message, None, &out)
         .expect("a download");
 
     assert_eq!(paths, [out.join("engine-notes.pdf").display().to_string()]);

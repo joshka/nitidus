@@ -5,8 +5,10 @@ mod boxes;
 mod effects;
 mod mirror;
 mod query;
+mod rule;
 
 pub use self::boxes::Boxes;
 pub use self::effects::{Change, EffectId, Effects};
 pub use self::mirror::{Extent, Mirror, Pass};
 pub use self::query::Query;
+pub use self::rule::{Deed, Rule, deeds_for};

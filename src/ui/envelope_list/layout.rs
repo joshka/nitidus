@@ -57,6 +57,15 @@ impl ListLayout {
         layout
     }
 
+    /// The envelope whose row holds `line`, `None` for a band or the space below.
+    pub fn row_at(&self, line: usize) -> Option<usize> {
+        let index = self
+            .tops
+            .partition_point(|&top| top <= line)
+            .checked_sub(1)?;
+        (line < self.tops[index] + self.density.row_lines()).then_some(index)
+    }
+
     /// The offset showing row `selected` (its band too, when it opens a section) in `height`
     /// lines, moving as little as possible from `offset`. The last row brings the "more" note.
     pub fn scroll_to(&self, selected: usize, offset: usize, height: usize) -> usize {

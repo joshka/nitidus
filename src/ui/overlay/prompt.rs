@@ -37,20 +37,21 @@ impl Prompt {
         }
     }
 
+    /// The text typed so far.
+    pub fn text(&self) -> &str {
+        self.input.trim()
+    }
+
     /// Applies a key: typing edits, Enter answers the trimmed text, Esc cancels.
     pub fn handle(&mut self, key: KeyEvent) -> Outcome<String> {
         match Edit::of(key) {
             Some(Edit::Cancel) => Outcome::Cancelled,
             Some(Edit::Submit) => Outcome::Done(self.input.trim().to_owned()),
-            Some(Edit::Erase) => {
-                self.input.pop();
+            Some(edit) => {
+                edit.apply(&mut self.input);
                 Outcome::Open
             }
-            Some(Edit::Type(c)) => {
-                self.input.push(c);
-                Outcome::Open
-            }
-            Some(Edit::Next | Edit::Previous) | None => Outcome::Open,
+            None => Outcome::Open,
         }
     }
 }
@@ -73,10 +74,23 @@ impl Widget for &Prompt {
 #[cfg(test)]
 mod tests {
     use insta::assert_snapshot;
-    use ratatui::crossterm::event::KeyCode;
+    use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+    use rstest::rstest;
 
     use super::*;
     use crate::ui::test_support::render;
+
+    #[rstest]
+    #[case::word('w', "from:ada ")]
+    #[case::everything('u', "")]
+    #[case::other_control_keys_type_nothing('q', "from:ada engine")]
+    fn control_keys_erase(#[case] key: char, #[case] left: &str) {
+        let mut prompt = Prompt::new("Search", "from:ada engine", "");
+
+        prompt.handle(KeyEvent::new(KeyCode::Char(key), KeyModifiers::CONTROL));
+
+        assert_eq!(prompt.input, left);
+    }
 
     #[test]
     fn typing_edits_and_enter_answers_the_trimmed_text() {

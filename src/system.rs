@@ -45,6 +45,24 @@ pub fn open(target: &str) -> Result<()> {
     Ok(())
 }
 
+/// Runs the user's `command` with a notification's title and text as its arguments, without
+/// waiting. Both come from mail, so they are never spliced into the command.
+pub fn notify(command: &str, title: &str, text: &str) -> Result<()> {
+    let run = Command::new("sh")
+        .args([
+            "-c",
+            &format!("{command} \"$@\""),
+            "nitidus-notify",
+            title,
+            text,
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    run.with_context(|| format!("run {command:?}"))?;
+    Ok(())
+}
+
 /// Copies `text` to the clipboard through the terminal (OSC 52), which also works over SSH.
 pub fn copy(text: &str) -> Result<()> {
     let mut out = std::io::stdout().lock();

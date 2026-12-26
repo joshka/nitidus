@@ -8,13 +8,23 @@ mod argv;
 mod file;
 mod saved;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 pub use self::argv::template_argv;
+pub use self::file::split_addresses;
 use super::envelope::Address;
 use super::selection::MessageRef;
+
+/// Words that speak of an attachment.
+const ATTACHED: [&str; 5] = [
+    "attached",
+    "attachment",
+    "attachments",
+    "attaching",
+    "enclosed",
+];
 
 /// What a draft answers, which decides the command that builds and sends it.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -86,6 +96,10 @@ pub struct Template {
     /// The attachments the source brings along, named only.
     #[serde(default)]
     attachments: Vec<TemplateAttachment>,
+
+    /// Files to attach: those of a saved draft, written out again.
+    #[serde(skip)]
+    pub files: Vec<PathBuf>,
 }
 
 /// An attachment a template names.
@@ -129,7 +143,7 @@ pub struct Draft {
 impl Draft {
     /// A draft of `kind`, filled from its template.
     pub fn from_template(kind: ComposeKind, template: Template) -> Self {
-        let addresses = |list: &[Address]| list.iter().map(ToString::to_string).collect();
+        let addresses = |list: &[Address]| list.iter().map(Address::written).collect();
         let carried = template
             .attachments
             .into_iter()
@@ -137,21 +151,40 @@ impl Draft {
             .collect();
         Self {
             kind,
-            from: template.from.as_ref().map(ToString::to_string),
+            from: template.from.as_ref().map(Address::written),
             to: addresses(&template.to),
             cc: addresses(&template.cc),
             bcc: addresses(&template.bcc),
             subject: template.subject.unwrap_or_default(),
             body: template.body,
-            attach: Vec::new(),
+            attach: template.files,
             carried,
         }
     }
 
     /// What stops the draft from being sent, if anything.
-    pub fn problem(&self) -> Option<&'static str> {
-        let no_recipients = self.to.is_empty() && self.cc.is_empty() && self.bcc.is_empty();
-        no_recipients.then_some("no recipients")
+    pub fn problem(&self) -> Option<String> {
+        let mut recipients = self.to.iter().chain(&self.cc).chain(&self.bcc).peekable();
+        if recipients.peek().is_none() {
+            return Some("no recipients".to_owned());
+        }
+        let lost = recipients.find(|address| !address.contains('@'))?;
+        Some(format!("“{lost}” is not an address"))
+    }
+
+    /// Whether the text speaks of an attachment and there is none. What it quotes doesn't count.
+    pub fn forgets_attachment(&self) -> bool {
+        let own = self.body.lines().filter(|line| !line.starts_with('>'));
+        let speaks = own
+            .take_while(|line| *line != "-- ")
+            .flat_map(|line| line.split(|c: char| !c.is_alphabetic()))
+            .any(|word| ATTACHED.contains(&word.to_lowercase().as_str()));
+        speaks && self.attachment_names().next().is_none()
+    }
+
+    /// Takes the attachment `path` off again.
+    pub fn detach(&mut self, path: &Path) {
+        self.attach.retain(|attached| attached != path);
     }
 
     /// Every attachment's file name: those carried from the source, then those added.
@@ -180,6 +213,7 @@ mod tests {
     #[case::to(&["a@x.test"], &[], None)]
     #[case::bcc_alone(&[], &["b@x.test"], None)]
     #[case::nobody(&[], &[], Some("no recipients"))]
+    #[case::a_bare_name(&["ada"], &[], Some("“ada” is not an address"))]
     fn a_draft_needs_someone_to_send_to(
         #[case] to: &[&str],
         #[case] bcc: &[&str],
@@ -189,7 +223,25 @@ mod tests {
         draft.to = to.iter().map(|&a| a.to_owned()).collect();
         draft.bcc = bcc.iter().map(|&a| a.to_owned()).collect();
 
-        assert_eq!(draft.problem(), problem);
+        assert_eq!(draft.problem().as_deref(), problem);
+    }
+
+    #[rstest]
+    #[case::spoken_of("The plan is attached.", &[], true)]
+    #[case::and_there("The plan is attached.", &["/tmp/plan.pdf"], false)]
+    #[case::only_quoted("Thanks!\n> See the attachment", &[], false)]
+    #[case::only_in_the_signature("Hi\n-- \nNo attachments please", &[], false)]
+    #[case::not_spoken_of("I'm quite attaché", &[], false)]
+    fn a_forgotten_attachment_is_noticed(
+        #[case] body: &str,
+        #[case] attach: &[&str],
+        #[case] forgotten: bool,
+    ) {
+        let mut draft = draft();
+        body.clone_into(&mut draft.body);
+        draft.attach = attach.iter().map(PathBuf::from).collect();
+
+        assert_eq!(draft.forgets_attachment(), forgotten);
     }
 
     #[test]

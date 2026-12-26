@@ -122,7 +122,21 @@ pub struct Envelope {
     pub in_reply_to: Vec<String>,
 }
 
+/// The flag nitidus lays on a message hidden until later. No backend sees it.
+pub const HIDDEN: &str = "nitidus-hidden";
+
+/// The flag nitidus lays on a message that was hidden and is back.
+pub const RETURNED: &str = "nitidus-returned";
+
 impl Envelope {
+    /// Adds a flag of nitidus's own to this copy.
+    pub fn mark(&mut self, name: &str) {
+        self.flags.insert(Flag {
+            raw: name.to_owned(),
+            iana: None,
+        });
+    }
+
     /// Whether the message carries `keyword`.
     pub fn has(&self, keyword: Keyword) -> bool {
         self.flags
@@ -248,6 +262,18 @@ impl Address {
             .as_deref()
             .filter(|name| !name.is_empty())
             .unwrap_or(&self.email)
+    }
+
+    /// The address as a header holds it, a name with special characters in quotes.
+    pub fn written(&self) -> String {
+        let special = |c: char| "()<>[]:;@\\,.\"".contains(c);
+        match self.name.as_deref() {
+            Some(name) if name.contains(special) => {
+                let name = name.replace('\\', "\\\\").replace('"', "\\\"");
+                format!("\"{name}\" <{}>", self.email)
+            }
+            Some(_) | None => self.to_string(),
+        }
     }
 }
 

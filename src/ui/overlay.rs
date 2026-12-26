@@ -1,9 +1,11 @@
-//! Floating panels: a filterable picker, a one-line prompt, a yes/no question. Each owns its
+//! Floating panels: a filterable picker, a one-line prompt, a field for addresses, a yes/no
+//! question. Each owns its
 //! state, handles its own keys, and draws itself centred over the screen.
 
 mod confirm;
 mod picker;
 mod prompt;
+mod recipients;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::prelude::*;
@@ -12,6 +14,7 @@ use ratatui::widgets::{Clear, Widget};
 pub use self::confirm::Confirm;
 pub use self::picker::Picker;
 pub use self::prompt::Prompt;
+pub use self::recipients::Recipients;
 use super::layout::{below, line};
 use super::theme;
 
@@ -38,6 +41,12 @@ enum Edit {
     /// Backspace.
     Erase,
 
+    /// Ctrl-w or Alt-Backspace: the last word.
+    EraseWord,
+
+    /// Ctrl-u: everything.
+    EraseAll,
+
     /// Down, Tab, ctrl-n or ctrl-j.
     Next,
 
@@ -59,15 +68,35 @@ impl Edit {
         let edit = match key.code {
             KeyCode::Esc => Self::Cancel,
             KeyCode::Enter => Self::Submit,
+            KeyCode::Backspace if key.modifiers.contains(KeyModifiers::ALT) => Self::EraseWord,
             KeyCode::Backspace => Self::Erase,
             KeyCode::Down | KeyCode::Tab => Self::Next,
             KeyCode::Up | KeyCode::BackTab => Self::Previous,
             KeyCode::Char('n' | 'j') if ctrl => Self::Next,
             KeyCode::Char('p' | 'k') if ctrl => Self::Previous,
-            KeyCode::Char(c) => Self::Type(c),
+            KeyCode::Char('w') if ctrl => Self::EraseWord,
+            KeyCode::Char('u') if ctrl => Self::EraseAll,
+            KeyCode::Char(c) if !ctrl => Self::Type(c),
             _ => return None,
         };
         Some(edit)
+    }
+
+    /// Applies the edit to `text`, answering whether it was one that changes text.
+    fn apply(&self, text: &mut String) -> bool {
+        match self {
+            Self::Type(c) => text.push(*c),
+            Self::Erase => {
+                text.pop();
+            }
+            Self::EraseWord => {
+                let kept = text.trim_end().rfind(' ').map_or(0, |space| space + 1);
+                text.truncate(kept);
+            }
+            Self::EraseAll => text.clear(),
+            Self::Cancel | Self::Submit | Self::Next | Self::Previous => return false,
+        }
+        true
     }
 }
 

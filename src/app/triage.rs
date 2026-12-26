@@ -17,6 +17,9 @@ impl App {
             Triage::ToggleFlag => self.toggle_keyword(Keyword::Flagged),
             Triage::Archive => self.archive(),
             Triage::Delete => self.delete_or_confirm(),
+            Triage::Later => self.wake_or_pick(),
+            Triage::MakeRule => self.make_rule(),
+            Triage::RunRules => self.confirm_rules(),
             Triage::MoveTo => self.pick_destination(PickFor::MoveTo),
             Triage::CopyTo => self.pick_destination(PickFor::CopyTo),
         }

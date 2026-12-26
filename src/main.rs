@@ -62,7 +62,10 @@ fn run_demo(cli: &Cli, args: &DemoArgs) -> Result<()> {
         return Ok(());
     }
     let settings = cli.settings.as_deref().map(Settings::load);
-    let settings = settings.transpose()?.unwrap_or_default();
+    let settings = settings.transpose()?.unwrap_or_else(|| Settings {
+        path: demo.config.with_file_name("settings.toml"),
+        ..Settings::default()
+    });
     run(&demo.account(cli.account.clone()), settings, cli)
 }
 
@@ -79,6 +82,7 @@ fn print_config_path(demo: &Demo) {
 fn run(account: &AccountSpec, settings: Settings, cli: &Cli) -> Result<()> {
     let theme = cli.theme.or(settings.theme).unwrap_or(ThemeChoice::Auto);
     ui::theme::set(theme.resolve());
+    app::use_keys(&settings.keys)?;
     let app = app::App::new(account, settings, cli.mailbox.clone());
     terminal::run(ui::theme().bg, |terminal| app.run(terminal))
 }

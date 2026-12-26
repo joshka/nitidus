@@ -147,6 +147,9 @@ pub struct Download {
     /// The message carrying them.
     pub message: MessageRef,
 
+    /// The id of the only one wanted, all of them when `None`.
+    pub only: Option<String>,
+
     /// Where they go.
     pub dir: PathBuf,
 
@@ -402,7 +405,8 @@ fn template(client: &mut MailClient, kind: ComposeKind) -> Response {
 
 /// Attachments written, answered with their paths and what follows.
 fn download(client: &mut MailClient, download: &Download) -> Response {
-    let paths = client.download_attachments(&download.message, &download.dir);
+    let paths =
+        client.download_attachments(&download.message, download.only.as_deref(), &download.dir);
     answer("download attachments", paths, |paths| {
         Response::Downloaded(paths, download.then)
     })

@@ -32,8 +32,8 @@ impl Draft {
         argv
     }
 
-    /// The sender, recipients, subject and body flags; replies and forwards say the quote is
-    /// already laid out.
+    /// The sender, recipients, subject and body flags; the body already holds the
+    /// signature and, in a reply or forward, the quote.
     fn header_flags(&self, body_path: &str) -> Vec<String> {
         let mut flags = Vec::new();
         for (flag, list) in [("--to", &self.to), ("--cc", &self.cc), ("--bcc", &self.bcc)] {
@@ -47,6 +47,7 @@ impl Draft {
         }
         flags.extend(["--subject".to_owned(), self.subject.clone()]);
         flags.extend(["--body-file".to_owned(), body_path.to_owned()]);
+        flags.extend(words(&["--signature", ""]));
         if source(&self.kind).is_some() {
             flags.extend(words(&["--posting-style", "none"]));
         }
@@ -141,7 +142,7 @@ mod tests {
 
         assert_eq!(
             argv,
-            "message compose --subject  --body-file /tmp/body --attach /tmp/a.txt --save drafts"
+            "message compose --subject  --body-file /tmp/body --signature  --attach /tmp/a.txt --save drafts"
         );
     }
 
@@ -162,7 +163,7 @@ mod tests {
         let argv = draft.submit_argv("/tmp/body", Submit::Send).join(" ");
 
         let expected = "message reply -m INBOX --to ada@x.test --subject Re: hi --body-file /tmp/body \
-                        --posting-style none --send -- 7";
+                        --signature  --posting-style none --send -- 7";
         assert_eq!(argv, expected);
     }
 }

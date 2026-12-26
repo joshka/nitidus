@@ -2,31 +2,74 @@
 
 use std::path::Path;
 
+use ratatui::crossterm::event::KeyEvent;
+
 use super::App;
 use super::action::ReadAction;
-use super::overlay::{ConfirmFor, Overlay, PickFor};
-use crate::mail::{Suggestion, suggestions};
+use super::overlay::{ConfirmFor, Overlay, PickFor, PromptFor};
+use crate::mail::{ComposeKind, Draft, Suggestion, Template, suggestions};
 use crate::system;
-use crate::ui::overlay::{Confirm, Picker};
+use crate::ui::overlay::{Confirm, Outcome, Picker, Prompt};
 use crate::worker::{AfterDownload, Download, Request};
 
 impl App {
     /// Performs a reading action on the selected message.
     pub(super) fn read(&mut self, action: ReadAction) {
         match action {
-            ReadAction::OpenAttachments => self.download(AfterDownload::Open),
-            ReadAction::SaveAttachments => self.download(AfterDownload::Report),
+            ReadAction::OpenAttachments => self.attachments(AfterDownload::Open),
+            ReadAction::SaveAttachments => self.attachments(AfterDownload::Report),
             ReadAction::Suggested => self.act_on_message(),
             ReadAction::Unsubscribe => self.confirm_unsubscribe(),
             ReadAction::Links => self.pick_link(),
             ReadAction::Link(number) => self.open_link(number),
             ReadAction::Browser => self.open_html(),
             ReadAction::Source => self.toggle_source(),
+            ReadAction::Find => self.prompt_find(),
+            ReadAction::Conversation => self.toggle_conversation(),
         }
     }
 
-    /// Writes the attachments to a scratch directory to open them, or to downloads to keep them.
-    fn download(&mut self, then: AfterDownload) {
+    /// Opens or keeps the attachments, asking which when there are several.
+    fn attachments(&mut self, then: AfterDownload) {
+        let named = self
+            .reader
+            .message()
+            .map_or_default(crate::mail::Message::attachment_ids);
+        if named.len() < 2 {
+            self.download(None, then);
+            return;
+        }
+        let verb = match then {
+            AfterDownload::Open => "Open",
+            AfterDownload::Report => "Save",
+        };
+        let all = (format!("All {}", named.len()), None);
+        let each = named.into_iter().map(|(name, id)| (name, Some(id)));
+        let items = match then {
+            AfterDownload::Open => each.collect(),
+            AfterDownload::Report => std::iter::once(all).chain(each).collect(),
+        };
+        let picker = Picker::new(format!("{verb} which attachment?"), items);
+        self.overlay = Some(Overlay::Attachment(picker, then));
+    }
+
+    /// A key for the picker of attachments.
+    pub(super) fn on_attachment_key(
+        &mut self,
+        mut picker: Picker<Option<String>>,
+        then: AfterDownload,
+        key: KeyEvent,
+    ) {
+        match picker.handle(key) {
+            Outcome::Open => self.overlay = Some(Overlay::Attachment(picker, then)),
+            Outcome::Cancelled => {}
+            Outcome::Done(only) => self.download(only, then),
+        }
+    }
+
+    /// Writes `only` one attachment, or all, to a scratch directory to open or to downloads to
+    /// keep.
+    fn download(&mut self, only: Option<String>, then: AfterDownload) {
         let Some(message) = self.current_message() else {
             return;
         };
@@ -37,7 +80,12 @@ impl App {
         match dir {
             Ok(dir) => self.request(
                 "Fetching attachments",
-                Request::Download(Download { message, dir, then }),
+                Request::Download(Download {
+                    message,
+                    only,
+                    dir,
+                    then,
+                }),
             ),
             Err(error) => self.error(format!("{error:#}")),
         }
@@ -118,11 +166,36 @@ impl App {
             self.error("No unsubscribe link in this message");
             return;
         };
-        let site = link.split('/').nth(2).unwrap_or(&link).to_owned();
+        let question = if let Some(address) = link.strip_prefix("mailto:") {
+            let address = address.split('?').next().unwrap_or_default();
+            format!("Write to {address} to unsubscribe?")
+        } else {
+            let site = link.split('/').nth(2).unwrap_or(&link);
+            format!("Open {site} to unsubscribe?")
+        };
         self.overlay = Some(Overlay::Confirm(
-            Confirm::new(format!("Open {site} to unsubscribe?")),
+            Confirm::new(question),
             ConfirmFor::Unsubscribe(link),
         ));
+    }
+
+    /// Ends a subscription the way its link says: a page to open, or a message to send.
+    pub(super) fn unsubscribe(&mut self, link: &str) {
+        match link.strip_prefix("mailto:") {
+            Some(mailto) => self.send_soon(Box::new(unsubscribe_draft(mailto))),
+            None => self.open_target(link),
+        }
+    }
+
+    /// Asks what to find in the message, starting from what was last looked for.
+    fn prompt_find(&mut self) {
+        let before = self.reader.finding().unwrap_or_default().to_owned();
+        let prompt = Prompt::new(
+            "Find in this message",
+            before,
+            "Enter again for the next one",
+        );
+        self.overlay = Some(Overlay::Prompt(prompt, PromptFor::Find));
     }
 
     /// Asks which of the message's links to open.
@@ -176,5 +249,67 @@ impl App {
             Ok(()) => self.info(format!("Opened {target}")),
             Err(error) => self.error(format!("{error:#}")),
         }
+    }
+}
+
+/// The message a `mailto:` unsubscribe link asks for.
+fn unsubscribe_draft(mailto: &str) -> Draft {
+    let (address, query) = mailto.split_once('?').unwrap_or((mailto, ""));
+    let subject = query.split('&').find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        name.eq_ignore_ascii_case("subject")
+            .then(|| percent_decoded(value))
+    });
+    let mut draft = Draft::from_template(ComposeKind::New, Template::default());
+    draft.to = vec![percent_decoded(address)];
+    draft.subject = subject.unwrap_or_else(|| "unsubscribe".to_owned());
+    draft
+}
+
+/// `text` with `%20` and the like decoded, and line breaks left out so it stays one header.
+fn percent_decoded(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        let code = after.get(..2).and_then(|hex| std::str::from_utf8(hex).ok());
+        let decoded = code.and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        if let (b'%', Some(byte)) = (first, decoded) {
+            bytes.push(byte);
+            rest = &after[2..];
+        } else {
+            bytes.push(first);
+            rest = after;
+        }
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    text.chars().filter(|c| !c.is_control()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    #[rstest]
+    #[case::bare("leave@x.test", "leave@x.test", "unsubscribe")]
+    #[case::subject("leave@x.test?subject=Leave%20us", "leave@x.test", "Leave us")]
+    #[case::no_header_slips_in(
+        "a@x.test?subject=Hi%0D%0ABcc:b@x.test",
+        "a@x.test",
+        "HiBcc:b@x.test"
+    )]
+    #[case::stray_percent("a@x.test?subject=50%", "a@x.test", "50%")]
+    fn an_unsubscribe_address_becomes_a_message(
+        #[case] mailto: &str,
+        #[case] to: &str,
+        #[case] subject: &str,
+    ) {
+        let draft = unsubscribe_draft(mailto);
+
+        assert_eq!(
+            (draft.to, draft.subject),
+            (vec![to.to_owned()], subject.to_owned())
+        );
     }
 }

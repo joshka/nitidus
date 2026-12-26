@@ -29,6 +29,9 @@ pub struct Fake {
     /// Whether the body is HTML rather than plain text.
     pub html: bool,
 
+    /// What its `List-Unsubscribe` header offers.
+    pub unsubscribe: Option<&'static str>,
+
     /// The name of a PDF attached to it.
     pub attachment: Option<&'static str>,
 
@@ -58,6 +61,7 @@ impl Fake {
         hours_ago: 0,
         flags: "",
         html: false,
+        unsubscribe: None,
         attachment: None,
         body: "",
     };
@@ -371,12 +375,56 @@ pub const MESSAGES: &[Fake] = &[
         ..Fake::DEFAULT
     },
     Fake {
+        from: ("Priya Shah", "priya@work.test"),
+        subject: "Launch checklist for 2.4",
+        hours_ago: 52,
+        id: Some("launch-1"),
+        flags: "S",
+        account: Account::Work,
+        body: "Hi Rae,\n\nThree things are left before 2.4 goes out: the migration guide, the webhook\nretries, and a decision on the date.\n\nCould you take the guide?\n\nPriya",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("Rae Field", "rae@work.test"),
+        subject: "Re: Launch checklist for 2.4",
+        hours_ago: 50,
+        id: Some("launch-2"),
+        reply_to: Some("launch-1"),
+        flags: "S",
+        folder: "Sent",
+        account: Account::Work,
+        body: "Yes, I'll have a draft of the guide tomorrow.\n\nThe retries need one more review. Tomas, could you look?\n\nOn Tuesday Priya Shah wrote:\n> Three things are left before 2.4 goes out: the migration guide, the webhook\n> retries, and a decision on the date.",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("Tomas Lind", "tomas@work.test"),
+        subject: "Re: Launch checklist for 2.4",
+        hours_ago: 28,
+        id: Some("launch-3"),
+        reply_to: Some("launch-2"),
+        flags: "S",
+        account: Account::Work,
+        body: "Reviewed, one naming nit and it's good to go.\n\nOn Tuesday Rae Field wrote:\n> Yes, I'll have a draft of the guide tomorrow.\n>\n> The retries need one more review. Tomas, could you look?",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("Priya Shah", "priya@work.test"),
+        subject: "RE: Launch checklist for 2.4",
+        hours_ago: 10,
+        reply_to: Some("launch-3"),
+        account: Account::Work,
+        body: "Then let's ship on Thursday. Rae, please send me the guide when it's ready and\nI'll line up the announcement.\n\nOn Wednesday Tomas Lind wrote:\n> Reviewed, one naming nit and it's good to go.",
+        ..Fake::DEFAULT
+    },
+    Fake {
         from: ("Terminal Digest", "hello@digest.test"),
         subject: "Terminal Digest 41: small tools, big wins",
         hours_ago: 14,
         flags: "S",
         account: Account::Work,
-        body: "This week: five tools that replace a browser tab.\n\nRead online: https://digest.test/41\n\nYou get this because you signed up at digest.test.\nUnsubscribe: https://digest.test/unsubscribe?u=rae",
+        html: true,
+        unsubscribe: Some("<mailto:leave@digest.test?subject=Leave%20the%20digest>"),
+        body: "<h2>Small tools, big wins</h2><p>This week: <b>five tools</b> that replace a <em>browser tab</em>.</p><ul><li><a href=\"https://digest.test/41/jj\">Stacked changes</a> without the ceremony</li><li><a href=\"https://digest.test/41/tapes\">Tapes</a> that test what a terminal shows</li></ul><p><a href=\"https://digest.test/41\">Read online</a></p><p>You get this because you signed up at digest.test.</p>",
         ..Fake::DEFAULT
     },
     Fake {

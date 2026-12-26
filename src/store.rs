@@ -1,14 +1,17 @@
 //! What nitidus keeps between runs, in one `SQLite` file: mailbox listings and messages read, so
-//! opening is instant and works offline; writes not yet confirmed, so a crash loses none; snoozed
-//! messages; and the people written to and from.
+//! opening is instant and works offline; writes not yet confirmed and the draft being written, so
+//! a crash loses none; which messages are hidden until later; and who the account knows.
 //!
-//! Everything about mail here is a copy except the [`journal`] and the snoozes. The file holds
-//! mail, so only its owner can read it.
+//! Everything about mail here is a copy except the [`journal`], the draft and the snoozes. The file
+//! holds mail, so only its owner can read it.
 
+mod drafts;
 mod journal;
 mod listings;
 mod messages;
+mod people;
 mod session;
+mod snoozes;
 
 use std::fs;
 use std::path::Path;
@@ -17,17 +20,19 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use rusqlite::Connection;
 
+pub use self::drafts::KeptDraft;
 pub use self::journal::{Entry, Errand};
+pub use self::people::Met;
 use self::session::OwnSession;
-
-/// The layout of the file this build reads and writes.
-const VERSION: i64 = 1;
 
 /// How long to wait for another nitidus writing at the same moment.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// The tables, one row per account and thing.
-const SCHEMA: &str = "
+/// What each version of the file added to the one before; the last is what this build reads and
+/// writes. Rows belong to one account each. Journal numbers are never used again (`AUTOINCREMENT`):
+/// a run knows its errands by them long after they are crossed out.
+const VERSIONS: [&str; 2] = [
+    "
     CREATE TABLE mailboxes (
         account TEXT PRIMARY KEY,
         json TEXT NOT NULL
@@ -61,7 +66,30 @@ const SCHEMA: &str = "
         due INTEGER NOT NULL,
         sent INTEGER NOT NULL DEFAULT 0
     );
-";
+    CREATE TABLE snooze (
+        account TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        until INTEGER NOT NULL,
+        PRIMARY KEY (account, message_id)
+    ) WITHOUT ROWID;
+",
+    "
+    CREATE TABLE person (
+        account TEXT NOT NULL,
+        email TEXT NOT NULL,
+        name TEXT NOT NULL,
+        written INTEGER NOT NULL,
+        seen INTEGER NOT NULL,
+        PRIMARY KEY (account, email)
+    ) WITHOUT ROWID;
+    CREATE TABLE draft (
+        account TEXT NOT NULL,
+        session TEXT NOT NULL,
+        json TEXT NOT NULL,
+        PRIMARY KEY (account, session)
+    ) WITHOUT ROWID;
+",
+];
 
 /// One account's part of the file.
 pub struct Store {
@@ -107,19 +135,19 @@ impl Store {
     }
 }
 
-/// Makes the tables of a new file, and refuses one a later nitidus wrote.
+/// Brings the file up to this build's version, and refuses one a later nitidus wrote.
 fn migrate(db: &Connection) -> Result<()> {
-    let version: i64 = db
+    let version: u32 = db
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .context("read the database version")?;
-    match version {
-        VERSION => Ok(()),
-        0 => {
-            let create = format!("BEGIN; {SCHEMA} PRAGMA user_version = {VERSION}; COMMIT;");
-            db.execute_batch(&create).context("create the tables")
-        }
-        newer => bail!("the database is version {newer}, from a later nitidus"),
+    let Some(missing) = VERSIONS.get(version as usize..) else {
+        bail!("the database is version {version}, from a later nitidus");
+    };
+    for (next, tables) in (version + 1..).zip(missing) {
+        let add = format!("BEGIN; {tables} PRAGMA user_version = {next}; COMMIT;");
+        db.execute_batch(&add).context("create the tables")?;
     }
+    Ok(())
 }
 
 /// Creates an empty file only its owner can read, unless there is one.
@@ -166,5 +194,19 @@ mod tests {
         let error = Store::open(&path, "demo").err().expect("a refusal");
 
         assert!(error.to_string().contains("version 99"), "{error}");
+    }
+
+    #[test]
+    fn a_file_from_an_earlier_version_gains_what_it_lacks() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("nitidus.db");
+        let db = Connection::open(&path).expect("a database");
+        db.execute_batch(&format!("{} PRAGMA user_version = 1", VERSIONS[0]))
+            .expect("the first version");
+        drop(db);
+
+        let store = Store::open(&path, "demo").expect("a store");
+
+        assert_eq!(store.people("a").expect("the new table"), []);
     }
 }

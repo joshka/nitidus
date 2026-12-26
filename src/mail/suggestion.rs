@@ -48,13 +48,14 @@ pub fn suggestions(message: &Message) -> Vec<Suggestion> {
     let text = message.body(WIDTH);
     let mut found: Vec<Suggestion> = code(&text).map(Suggestion::CopyCode).into_iter().collect();
     let links = message.links();
-    let unsubscribe = links.iter().find(|link| leaves_list(link));
+    let in_body = links.iter().find(|link| leaves_list(link));
+    let unsubscribe = message.unsubscribe_link().or_else(|| in_body.cloned());
     let pages = links
         .iter()
-        .filter(|link| Some(*link) != unsubscribe)
+        .filter(|link| !leaves_list(link))
         .filter_map(|link| page(link));
     found.extend(pages.take(1));
-    found.extend(unsubscribe.cloned().map(Suggestion::Unsubscribe));
+    found.extend(unsubscribe.map(Suggestion::Unsubscribe));
     found
 }
 

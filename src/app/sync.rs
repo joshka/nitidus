@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use super::triage::plural;
 use super::{App, Awaiting};
-use crate::mail::{EnvelopePage, Mailbox, PageQuery, Role};
+use crate::mail::{Envelope, EnvelopePage, Mailbox, PageQuery, Role};
 use crate::model::{Extent, Query};
 use crate::ui::envelope_list::{Keep, Loading};
 use crate::worker::{Lane, Listing, ListingPurpose, Request, Ticket};
@@ -72,7 +72,7 @@ impl App {
         let beyond = self
             .search
             .as_ref()
-            .filter(|query| !query.is_local() || !complete);
+            .filter(|query| !query.is_ours() && (!query.is_local() || !complete));
         if let Some(query) = beyond {
             let query = PageQuery::first(mailbox, Some(query.text().to_owned()));
             self.list.loading = Loading::More;
@@ -118,7 +118,10 @@ impl App {
     fn first_page(&mut self, asked: Ticket, listing: &Listing, page: EnvelopePage) {
         let mailbox = &listing.query.mailbox;
         let known = self.boxes.load(mailbox);
-        let news = self.boxes.first_page(mailbox, asked, page);
+        let news = self
+            .boxes
+            .first_page(mailbox, asked, page, self.settings.sync.limit);
+        self.meet(mailbox, &news.arrived);
         if news.incomplete {
             self.list_all(mailbox.clone());
         }
@@ -128,25 +131,41 @@ impl App {
         } else {
             self.recount();
         }
-        let (returned, arrived): (Vec<_>, Vec<_>) = news
-            .arrived
+        let arrived = self.select_returned(mailbox, news.arrived);
+        if known && self.is_inbox(mailbox) {
+            if !arrived.is_empty() && !untouched {
+                let count = arrived.len();
+                self.info(format!("{count} new message{}", plural(count)));
+            }
+            self.announce(&arrived);
+            self.file_arrivals(mailbox, &arrived);
+        }
+        self.gather_conversation();
+    }
+
+    /// Selects the first of `arrived` that an undo was bringing back, answering those that are
+    /// really new.
+    fn select_returned(&mut self, mailbox: &str, arrived: Vec<Envelope>) -> Vec<Envelope> {
+        let (returned, new): (Vec<_>, Vec<_>) = arrived
             .into_iter()
             .partition(|envelope| self.outbox.came_back(envelope));
         if let Some(envelope) = returned.first().filter(|_| *mailbox == self.mailbox()) {
             self.list.select(&envelope.id);
             self.open_current();
         }
-        let arrived = arrived.len();
-        if known && arrived > 0 && !untouched && self.is_inbox(mailbox) {
-            self.info(format!("{arrived} new message{}", plural(arrived)));
-        }
+        new
     }
 
     /// A page of a whole listing: ask for the next, unless that was the last.
     fn pass_page(&mut self, asked: Ticket, listing: &Listing, page: EnvelopePage) {
         let mailbox = &listing.query.mailbox;
         let limit = self.settings.sync.limit;
-        let (_, goes_on) = self.boxes.pass_page(mailbox, asked, page, limit);
+        let was_whole = self.boxes.is_complete(mailbox);
+        let (news, goes_on) = self.boxes.pass_page(mailbox, asked, page, limit);
+        self.meet(mailbox, &news.arrived);
+        if was_whole && self.is_inbox(mailbox) {
+            self.file_arrivals(mailbox, &news.arrived);
+        }
         if goes_on {
             let next = listing.query.at_page(listing.query.page + 1);
             self.ask_for(next, ListingPurpose::Pass);
@@ -156,7 +175,14 @@ impl App {
             self.boxes.close_search();
             self.found_next = None;
         }
-        if *mailbox == self.mailbox() {
+        if news.due {
+            self.take_up(mailbox);
+        }
+    }
+
+    /// Shows what the copy of `mailbox` now holds, in the list or only in the counts.
+    fn take_up(&mut self, mailbox: &str) {
+        if mailbox == self.mailbox() {
             self.show_list();
         } else {
             self.recount();
@@ -180,7 +206,10 @@ impl App {
     pub(super) fn listing_failed(&mut self, listing: &Listing) {
         self.list.loading = Loading::Idle;
         match listing.purpose {
-            ListingPurpose::Pass => self.boxes.abandon_pass(&listing.query.mailbox),
+            ListingPurpose::Pass => {
+                self.boxes.abandon_pass(&listing.query.mailbox);
+                self.take_up(&listing.query.mailbox);
+            }
             ListingPurpose::Open | ListingPurpose::Check => self.sidebar.offline = true,
             ListingPurpose::Search => {}
         }
@@ -194,7 +223,8 @@ impl App {
     /// Shows the open mailbox or search as it stands.
     pub(super) fn show_list_keeping(&mut self, keep: Keep) {
         let mailbox = self.mailbox();
-        let open = self.list.current().map(|envelope| envelope.id.as_str());
+        let current = self.list.current().filter(|_| matches!(keep, Keep::Place));
+        let open = current.map(|envelope| envelope.id.as_str());
         let envelopes = self.boxes.visible(&mailbox, self.search.as_ref(), open);
         let known = self.boxes.load(&mailbox);
         self.list.extent = self.extent(&mailbox);
@@ -261,7 +291,21 @@ impl App {
         self.boxes.settle(kept);
         self.show_mailboxes(mailboxes);
         self.count_mailboxes();
+        self.gather_answers();
         self.finish_left_over();
+    }
+
+    /// Lists the sent messages, and loads the archive kept from before: with the inbox, these hold
+    /// the other halves of conversations.
+    fn gather_answers(&mut self) {
+        if let Some(sent) = self.sidebar.find(Role::Sent).map(|sent| sent.id.clone()) {
+            self.boxes.load(&sent);
+            self.ask_for(PageQuery::first(sent, None), ListingPurpose::Check);
+        }
+        if let Some(archive) = self.sidebar.find(Role::Archive) {
+            self.boxes.load(&archive.id.clone());
+        }
+        self.gather_conversation();
     }
 
     /// Shows `mailboxes`, opening the one asked for on the command line, else keeping the open one.

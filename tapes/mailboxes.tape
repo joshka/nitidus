@@ -27,9 +27,9 @@ Screenshot target/screens/mailboxes-new.png
 Enter
 Wait+Screen /Created Receipts/
 Sleep 900ms
-Type "G"
+Type "gg"
 Sleep 400ms
-Type "k"
+Type@150ms "jjjj"
 Sleep 600ms
 Type "R"
 Sleep 300ms

@@ -50,8 +50,15 @@ pub struct View {
     count: Option<usize>,
 }
 
+/// Rows above the first mailbox: a margin, the heading and a gap.
+const FIRST_ROW: usize = 3;
+
+/// Rows between the last mailbox and the first view: a gap, the heading and a gap.
+const VIEWS_HEADING: usize = 3;
+
 /// The views shown when the settings name none.
-const VIEWS: [(&str, &str); 5] = [
+const VIEWS: [(&str, &str); 6] = [
+    ("Later", "is:later"),
     ("Unread", "is:unread"),
     ("Flagged", "is:flagged"),
     ("Files", "has:attachment"),
@@ -137,6 +144,39 @@ impl Sidebar {
     /// Takes how many messages of `mailbox` are unread.
     pub fn set_unread(&mut self, mailbox: String, unread: usize) {
         self.unread.insert(mailbox, unread);
+    }
+
+    /// The id of the mailbox called `name`, whatever the case.
+    pub fn id_of(&self, name: &str) -> Option<String> {
+        let called = |mailbox: &&Mailbox| {
+            [mailbox.label(), &mailbox.name, &mailbox.id]
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(name))
+        };
+        self.mailboxes
+            .iter()
+            .find(called)
+            .map(|mailbox| mailbox.id.clone())
+    }
+
+    /// Replaces the views, leaving an open one for the inbox.
+    pub fn set_views(&mut self, views: Vec<View>) {
+        self.close_view();
+        self.views = views;
+    }
+
+    /// Selects the mailbox or view drawn at `row` of the sidebar, answering whether that changed
+    /// the selection.
+    pub fn click(&mut self, row: u16) -> bool {
+        let row = usize::from(row);
+        let mailboxes = self.mailboxes.len();
+        let views_top = FIRST_ROW + mailboxes + VIEWS_HEADING;
+        let index = if let Some(view) = row.checked_sub(views_top) {
+            (view < self.views.len()).then_some(mailboxes + view)
+        } else {
+            row.checked_sub(FIRST_ROW).filter(|&row| row < mailboxes)
+        };
+        index.is_some_and(|index| std::mem::replace(&mut self.selected, index) != index)
     }
 
     /// Every mailbox, in sidebar order.
@@ -388,6 +428,22 @@ mod tests {
             (sidebar.current().map(|m| m.name.as_str()), moved),
             (Some(open), changed)
         );
+    }
+
+    #[rstest]
+    #[case::the_heading(1, None)]
+    #[case::the_second_mailbox(4, Some("Sent"))]
+    #[case::the_views_heading(9, None)]
+    #[case::the_first_view(11, Some("Dep bumps"))]
+    #[case::below_everything(12, None)]
+    fn a_click_selects_the_row_under_it(#[case] row: u16, #[case] selected: Option<&str>) {
+        let mut sidebar = sidebar();
+
+        let changed = sidebar.click(row);
+
+        let open = sidebar.view().map(|view| view.name.as_str());
+        let open = open.or_else(|| sidebar.current().map(Mailbox::label));
+        assert_eq!(changed.then_some(open).flatten(), selected);
     }
 
     #[test]

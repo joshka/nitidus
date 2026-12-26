@@ -29,14 +29,14 @@ Type "arch"
 Sleep 600ms
 Screenshot target/screens/triage-move.png
 Enter
-Wait+Screen /Moved 3 messages/
+Wait+Screen /Archived 3 messages/
 Sleep 900ms
 Screenshot target/screens/triage-moved.png
 Type "d"
 Sleep 800ms
-Type "h"
+Type "g"
 Sleep 300ms
-Type "G"
+Type "t"
 Wait+Screen /You have WON/
 Sleep 600ms
 Type "l"
