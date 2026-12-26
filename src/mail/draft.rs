@@ -10,14 +10,14 @@ mod saved;
 
 use std::path::PathBuf;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub use self::argv::template_argv;
 use super::envelope::Address;
 use super::selection::MessageRef;
 
 /// What a draft answers, which decides the command that builds and sends it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum ComposeKind {
     /// A new message.
     New,
@@ -39,7 +39,7 @@ pub enum ComposeKind {
 }
 
 /// Who a reply goes to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum ReplyScope {
     /// The sender alone.
     Sender,
@@ -96,7 +96,7 @@ struct TemplateAttachment {
 }
 
 /// A message being written: the template as the user edited it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Draft {
     /// What the draft answers.
     pub kind: ComposeKind,

@@ -46,7 +46,7 @@ fn reference(client: &mut MailClient, mailbox: &str, subject: &str) -> MessageRe
 }
 
 #[test]
-fn reading_marks_seen_and_flags_and_moves_apply() {
+fn reading_leaves_a_message_unread_and_flags_and_moves_apply() {
     let (_dir, mut client) = demo_client();
     let message = reference(&mut client, "INBOX", "Weekend hike?");
 
@@ -68,7 +68,7 @@ fn reading_marks_seen_and_flags_and_moves_apply() {
     let archived = find(&mut client, "Archive", "Weekend hike?").expect("the archived message");
     assert_eq!(
         (archived.has(Keyword::Seen), archived.has(Keyword::Flagged)),
-        (true, false)
+        (false, false)
     );
 }
 

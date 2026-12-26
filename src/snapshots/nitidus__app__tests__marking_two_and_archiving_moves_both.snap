@@ -3,32 +3,32 @@ source: src/app.rs
 expression: screen
 ---
  nitidus   demo  ›  INBOX
+                        INBOX  156 · 3 unread
+  MAILBOXES             Older                                                                                          ▕
+                                 yyyy-mm-dd Ada Lovelace           Notes on the engine's loop construct                ▕
+  ↓ INBOX          3  ▌   ★      yyyy-mm-dd Linus Field            Weekend hike?                                       ▕
+  ✎ Drafts              ●        yyyy-mm-dd Ratatui Weekly         Ratatui Weekly #88: less boxes, more backgrounds    ▕
+  ↑ Sent                ● ⎘      yyyy-mm-dd Charles Babbage        Difference engine no. 2 - drawings                  ▕
+  ▤ Archive                      yyyy-mm-dd Ferris                 Your crate was mentioned in This Week in Rust       ▕
+  ✕ Trash                 ★      yyyy-mm-dd Margaret Hamilton      Priority display review                             ▕
+                                 yyyy-mm-dd Calendar               Invitation: Design review @ Fri 10:00               ▕
+  VIEWS                          yyyy-mm-dd Dennis Ritchie  3      Why is the pointer syntax like that?                ▕
+                        ●        yyyy-mm-dd Barbara Liskov         Substitutability, one more time                     ▕
+  ⌕ Unread         3             yyyy-mm-dd Ken Thompson           Trusting trust                                      ▕
+  ⌕ Flagged       11             yyyy-mm-dd Hedy Lamarr            Frequency hopping patent draft                      ▕
+  ⌕ Files          1     Weekend hike?
+  ⌕ Failing CI     0      From  Linus Field <linus@field.test>
+  ⌕ Last 2 days    0        To  Rae Field <rae@nitidus.test>
+                          Date  Day, d Mon yyyy  hh:mm
 
-  MAILBOXES             INBOX  48+ · 3 unread                          Weekend hike?
+                         Thinking of doing the ridge trail on Saturday if the weather holds. Forecast says
+                         clear until about 4pm. You in?
 
-  ↓ INBOX          3    Older                                      ▕    From  Linus Field <linus@field.test>
-  ✎ Drafts                                                         ▕      To  Rae Field <rae@nitidus.test>
-  ↑ Sent                  Ada Lovelace                  yyyy-mm-dd ▕    Date  Day, d Mon yyyy  hh:mm
-  ▤ Archive               Notes on the engine's loop construct     ▕
-  ✕ Trash                                                          ▕
-                      ▌   Linus Field                 ★ yyyy-mm-dd ▕   Thinking of doing the ridge trail on Saturday
-                      ▌   Weekend hike?                            ▕   if the weather holds. Forecast says clear
-                                                                   ▕   until about 4pm. You in?
-                        ● Ratatui Weekly                yyyy-mm-dd ▕
-                          Ratatui Weekly #88: less boxes, more bac ▕   Bring the good snacks this time.
-                                                                   ▕
-                        ● Charles Babbage             ⎘ yyyy-mm-dd ▕
-                          Difference engine no. 2 - drawings       ▕
-                                                                   ▕
-                          Ferris                        yyyy-mm-dd ▕
-                          Your crate was mentioned in This Week in ▕
-                                                                   ▕
-                          Margaret Hamilton           ★ yyyy-mm-dd ▕
-                          Priority display review                  ▕
-                                                                   ▕
-                          Calendar                      yyyy-mm-dd ▕
-                          Invitation: Design review @ Fri 10:00    ▕
-                                                                   ▕
-  ● demo                  Dennis Ritchie                yyyy-mm-dd ▕
-                          Re: Re: Why is the pointer syntax like t ▕
- ✓ Moved 2 messages to Archive
+                         Bring the good snacks this time.
+
+
+
+
+  ● demo
+
+ ✓ Archived 2 messages · u to undo

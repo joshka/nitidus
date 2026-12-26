@@ -1,16 +1,23 @@
 //! The envelope list's state: the envelopes in display order, the selection, marks, paging and
 //! the thread view. [`view`] draws it.
 
+mod bundles;
 mod layout;
 mod row;
+mod similar;
 mod threads;
 mod view;
 
 use std::collections::HashSet;
 
+use itertools::Itertools as _;
+
+use self::bundles::Bundles;
 use super::layout::PaneFocus;
 use super::movement::{Movement, Navigate};
-use crate::mail::{Envelope, Keyword};
+use crate::mail::{Envelope, FlagChange, Keyword};
+use crate::model::Extent;
+use crate::settings::ListSettings;
 
 /// The envelope list.
 #[derive(Default)]
@@ -45,11 +52,41 @@ pub struct EnvelopeList {
     /// Whether replies are grouped under their parents.
     threaded: bool,
 
+    /// The bundles, and the envelopes folded away in them.
+    bundles: Bundles,
+
     /// Whether each envelope takes one line instead of two and a gap.
     compact: bool,
 
-    /// The next page to load, `None` once the mailbox is complete.
-    pub next_page: Option<usize>,
+    /// Whether the list is wide enough to lay rows out as columns, under a title bar.
+    pub columns: bool,
+
+    /// How subjects are shown.
+    subjects: Subjects,
+
+    /// Whether every message of the mailbox or search is listed.
+    pub extent: Extent,
+}
+
+/// Where the selection goes when the list is shown anew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keep {
+    /// On the message it was on, or the nearest one left.
+    Place,
+
+    /// To the first row.
+    Top,
+}
+
+/// How subjects are shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Subjects {
+    /// Notification subjects taken apart into project, result and number.
+    #[default]
+    Tidy,
+
+    /// As they were sent.
+    AsSent,
 }
 
 /// What the list is waiting for.
@@ -62,8 +99,8 @@ pub enum Loading {
     /// The first page, the list empty until it arrives.
     FirstPage,
 
-    /// The next page, appended when it arrives.
-    NextPage,
+    /// More of what is listed.
+    More,
 }
 
 impl EnvelopeList {
@@ -76,22 +113,50 @@ impl EnvelopeList {
         }
     }
 
+    /// Shows rows as the settings say.
+    pub fn set_up(&mut self, settings: ListSettings) {
+        self.bundles.on = settings.bundles;
+        self.subjects = if settings.tidy_subjects {
+            Subjects::Tidy
+        } else {
+            Subjects::AsSent
+        };
+    }
+
     /// The selected envelope.
     pub fn current(&self) -> Option<&Envelope> {
         self.envelopes.get(self.selected)
     }
 
+    /// The envelope after the selected one.
+    pub fn next_after(&self) -> Option<&Envelope> {
+        self.envelopes.get(self.selected + 1)
+    }
+
     /// How many envelopes are listed.
     pub fn len(&self) -> usize {
-        self.envelopes.len()
+        self.envelopes.len() + self.bundles.hidden().count()
     }
 
     /// How many listed envelopes are unread.
     pub fn unread(&self) -> usize {
         self.envelopes
             .iter()
+            .chain(self.bundles.hidden())
             .filter(|envelope| !envelope.has(Keyword::Seen))
             .count()
+    }
+
+    /// The envelopes on the `count` rows after the selected one.
+    pub fn coming_up(&self, count: usize) -> &[Envelope] {
+        let start = (self.selected + 1).min(self.envelopes.len());
+        let end = (start + count).min(self.envelopes.len());
+        &self.envelopes[start..end]
+    }
+
+    /// Whether the selection is on the first row.
+    pub fn at_top(&self) -> bool {
+        self.selected == 0
     }
 
     /// Whether the selection is within a few rows of the end, where the next page should load.
@@ -99,61 +164,55 @@ impl EnvelopeList {
         self.selected + 6 >= self.envelopes.len()
     }
 
-    /// Replaces every envelope with a first page, keeping marks still listed.
-    pub fn replace(&mut self, envelopes: Vec<Envelope>) {
+    /// Starts on another mailbox or search titled `title`, forgetting marks and folds.
+    pub fn open(&mut self, title: String, search: Option<String>) {
+        self.title = title;
+        self.search = search;
+        self.marked.clear();
+        self.bundles.close_all();
+        self.show(Vec::new(), Keep::Top);
+        self.loading = Loading::FirstPage;
+    }
+
+    /// Shows `envelopes` in place of what was listed, keeping marks still listed. Keeping its
+    /// place, the selection stays on its message when that survives, else goes to the next
+    /// survivor, else the previous one.
+    pub fn show(&mut self, envelopes: Vec<Envelope>, keep: Keep) {
+        let places = match keep {
+            Keep::Place => self.places(),
+            Keep::Top => Vec::new(),
+        };
         let listed: HashSet<&str> = envelopes
             .iter()
             .map(|envelope| envelope.id.as_str())
             .collect();
         self.marked.retain(|id| listed.contains(id.as_str()));
+        let survivor = places.into_iter().find(|id| listed.contains(id.as_str()));
+        self.bundles.forget();
         self.envelopes = envelopes;
         self.selected = 0;
-        self.offset = 0;
-        self.arrange(None);
+        if keep == Keep::Top {
+            self.offset = 0;
+        }
+        self.arrange(survivor);
     }
 
-    /// Adds envelopes not yet listed (a later page, or new mail), answering how many were new.
-    pub fn add(&mut self, envelopes: Vec<Envelope>) -> usize {
-        let keep = self.current().map(|envelope| envelope.id.clone());
-        let known: HashSet<String> = self
-            .envelopes
+    /// The ids of the rows from the selected one down, then those above it, nearest first.
+    fn places(&self) -> Vec<String> {
+        let selected = self.selected.min(self.envelopes.len());
+        let (above, below) = self.envelopes.split_at(selected);
+        below
             .iter()
+            .chain(above.iter().rev())
             .map(|envelope| envelope.id.clone())
-            .collect();
-        let before = self.envelopes.len();
-        self.envelopes.extend(
-            envelopes
-                .into_iter()
-                .filter(|envelope| !known.contains(&envelope.id)),
-        );
-        let added = self.envelopes.len() - before;
-        self.arrange(keep);
-        added
-    }
-
-    /// Drops envelopes, as after a move or delete. The selection stays on its message when that
-    /// survives, else goes to the next survivor, else the previous one.
-    pub fn remove(&mut self, ids: &[String]) {
-        let survives = |envelope: &&Envelope| !ids.contains(&envelope.id);
-        let (before, after) = self
-            .envelopes
-            .split_at(self.selected.min(self.envelopes.len()));
-        let next = after
-            .iter()
-            .find(survives)
-            .or_else(|| before.iter().rev().find(survives));
-        let keep = next.map(|envelope| envelope.id.clone());
-        self.envelopes
-            .retain(|envelope| !ids.contains(&envelope.id));
-        self.marked.retain(|id| !ids.contains(id));
-        self.selected = 0;
-        self.arrange(keep);
+            .collect()
     }
 
     /// Applies `edit` to every listed envelope among `ids`.
     pub fn edit(&mut self, ids: &[String], edit: impl Fn(&mut Envelope)) {
         self.envelopes
             .iter_mut()
+            .chain(self.bundles.hidden_mut())
             .filter(|envelope| ids.contains(&envelope.id))
             .for_each(edit);
     }
@@ -163,8 +222,18 @@ impl EnvelopeList {
         let mut targets = self
             .envelopes
             .iter()
+            .chain(self.bundles.hidden())
             .filter(|envelope| ids.contains(&envelope.id));
         targets.all(|envelope| envelope.has(keyword))
+    }
+
+    /// Those of `ids` that making `change` to `keyword` would alter.
+    pub fn without(&self, ids: &[String], keyword: Keyword, change: FlagChange) -> Vec<String> {
+        let altered = |id: &&String| {
+            let has = self.all_have(std::slice::from_ref(*id), keyword);
+            has != (change == FlagChange::Add)
+        };
+        ids.iter().filter(altered).cloned().collect()
     }
 
     /// The ids actions act on: the marked envelopes, else the selected one.
@@ -172,13 +241,40 @@ impl EnvelopeList {
         if self.marked.is_empty() {
             return self
                 .current()
-                .map_or_default(|envelope| vec![envelope.id.clone()]);
+                .map_or_default(|envelope| self.bundles.with_folded(envelope));
         }
         let marked = self
             .envelopes
             .iter()
             .filter(|envelope| self.marked.contains(&envelope.id));
-        marked.map(|envelope| envelope.id.clone()).collect()
+        let hidden = self
+            .bundles
+            .hidden()
+            .map(|envelope| envelope.id.clone())
+            .filter(|id| self.marked.contains(id));
+        marked
+            .flat_map(|envelope| self.bundles.with_folded(envelope))
+            .chain(hidden)
+            .unique()
+            .collect()
+    }
+
+    /// The listed envelopes among `ids`.
+    pub fn envelopes_among(&self, ids: &[String]) -> Vec<Envelope> {
+        let among = self
+            .envelopes
+            .iter()
+            .chain(self.bundles.hidden())
+            .filter(|envelope| ids.contains(&envelope.id));
+        among.cloned().collect()
+    }
+
+    /// Selects the envelope with `id`, if it is listed.
+    pub fn select(&mut self, id: &str) {
+        let id = self.bundles.shown_as(id.to_owned());
+        if let Some(index) = self.envelopes.iter().position(|envelope| envelope.id == id) {
+            self.selected = index;
+        }
     }
 
     /// Whether any envelope is marked.
@@ -209,6 +305,11 @@ impl EnvelopeList {
         }
     }
 
+    /// Marks every envelope among `ids`.
+    pub fn mark(&mut self, ids: Vec<String>) {
+        self.marked.extend(ids);
+    }
+
     /// Clears every mark.
     pub fn clear_marks(&mut self) {
         self.marked.clear();
@@ -228,15 +329,46 @@ impl EnvelopeList {
         self.compact
     }
 
+    /// Switches between tidied subjects and subjects as sent, answering which it is now.
+    pub fn toggle_subjects(&mut self) -> Subjects {
+        self.subjects = match self.subjects {
+            Subjects::Tidy => Subjects::AsSent,
+            Subjects::AsSent => Subjects::Tidy,
+        };
+        self.subjects
+    }
+
+    /// Switches bundles on or off, answering whether they are now on.
+    pub fn toggle_bundles(&mut self) -> bool {
+        let keep = self.current().map(|envelope| envelope.id.clone());
+        let on = self.bundles.toggle();
+        self.arrange(keep);
+        on
+    }
+
+    /// Unfolds the selected bundle, or folds the one the selection is in; `false` outside any.
+    pub fn toggle_fold(&mut self) -> bool {
+        let Some(current) = self.current().cloned() else {
+            return false;
+        };
+        let Some(head) = self.bundles.toggle_fold(&current) else {
+            return false;
+        };
+        self.arrange(Some(head));
+        true
+    }
+
     /// Puts the envelopes in display order and reselects `keep` when given.
     fn arrange(&mut self, keep: Option<String>) {
+        self.bundles.unfold_into(&mut self.envelopes);
         self.envelopes
             .sort_by_key(|envelope| std::cmp::Reverse(envelope.date));
         self.depth = if self.threaded {
             threads::arrange(&mut self.envelopes)
         } else {
-            vec![0; self.envelopes.len()]
+            self.bundles.fold(&mut self.envelopes)
         };
+        let keep = keep.map(|id| self.bundles.shown_as(id));
         if let Some(index) =
             keep.and_then(|id| self.envelopes.iter().position(|envelope| envelope.id == id))
         {
@@ -269,7 +401,7 @@ mod tests {
     #[test]
     fn actions_target_the_marks_or_else_the_selection() {
         let mut list = EnvelopeList::default();
-        list.replace(vec![envelope("1", 1), envelope("2", 2)]);
+        list.show(vec![envelope("1", 1), envelope("2", 2)], Keep::Top);
         let unmarked = list.targets();
 
         list.navigate(Movement::Down);
@@ -291,29 +423,18 @@ mod tests {
         #[case] selected: &str,
     ) {
         let mut list = EnvelopeList::default();
-        list.replace(vec![
-            envelope("1", 1),
-            envelope("2", 2),
-            envelope("3", 3),
-            envelope("4", 4),
-        ]);
+        let all = ["1", "2", "3", "4"].map(|id| envelope(id, id.parse().expect("hours")));
+        list.show(all.to_vec(), Keep::Top);
         list.navigate(Movement::Down);
 
-        list.remove(&removed.iter().map(|&id| id.to_owned()).collect::<Vec<_>>());
+        let left = all
+            .into_iter()
+            .filter(|envelope| !removed.contains(&envelope.id.as_str()));
+        list.show(left.collect(), Keep::Place);
 
         assert_eq!(
             list.current().map(|envelope| envelope.id.as_str()),
             Some(selected)
         );
-    }
-
-    #[test]
-    fn a_later_page_adds_only_new_envelopes() {
-        let mut list = EnvelopeList::default();
-        list.replace(vec![envelope("1", 1)]);
-
-        let added = list.add(vec![envelope("1", 1), envelope("2", 2)]);
-
-        assert_eq!((added, list.len()), (1, 2));
     }
 }

@@ -58,6 +58,27 @@ pub enum General {
     /// Switch between two-line and one-line rows.
     ToggleCompact,
 
+    /// Switch between the reader beside the list and below it.
+    ToggleLayout,
+    /// Switch between tidied subjects and subjects as sent.
+    ToggleSubjects,
+    /// Save the active search as a view.
+    SaveView,
+    /// Take back the last triage action or send.
+    Undo,
+    /// Find any command by name and run it.
+    Palette,
+
+    /// Wait for a second key saying where to go.
+    Go,
+    /// Go through the mailbox one message at a time.
+    ToggleFocus,
+    /// Fold notifications and conversations into one row each, or list them all.
+    ToggleBundles,
+
+    /// Unfold the selected bundle, or fold it again.
+    ToggleFold,
+
     /// Step back: close the source, leave the reader, clear marks, then clear the search.
     Back,
 }
@@ -89,6 +110,9 @@ pub enum ListAction {
 
     /// Mark every message, or clear the marks.
     MarkAll,
+
+    /// Mark every message like the selected one, by a likeness picked from a list.
+    MarkSimilar,
 
     /// Read the next message, from the reader.
     NextMessage,
@@ -147,8 +171,17 @@ pub enum ReadAction {
     /// Save the attachments to the downloads directory.
     SaveAttachments,
 
+    /// Do what the message most likely wants: copy its code or open its page.
+    Suggested,
+
+    /// Open the page that ends the subscription, after asking.
+    Unsubscribe,
+
     /// Pick a link to open.
     Links,
+
+    /// Open the link with this number.
+    Link(u8),
 
     /// Open the HTML part in a browser.
     Browser,

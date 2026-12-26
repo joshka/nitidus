@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use serde::Deserialize;
 
 use crate::ui::theme::{self, Theme};
 
@@ -22,9 +23,13 @@ pub struct Cli {
     #[arg(short, long)]
     pub mailbox: Option<String>,
 
-    /// Color theme; `auto` reads $COLORFGBG and falls back to dark.
-    #[arg(long, value_enum, default_value = "auto")]
-    pub theme: ThemeChoice,
+    /// Color theme; `auto`, the default, reads $COLORFGBG and falls back to dark.
+    #[arg(long, value_enum)]
+    pub theme: Option<ThemeChoice>,
+
+    /// nitidus's own settings; ~/.config/nitidus/config.toml otherwise.
+    #[arg(long, value_name = "FILE")]
+    pub settings: Option<PathBuf>,
 
     /// What to run instead of the configured account.
     #[command(subcommand)]
@@ -56,7 +61,8 @@ pub struct DemoArgs {
 }
 
 /// The theme the user asked for.
-#[derive(Clone, Copy, Debug, ValueEnum)]
+#[derive(Clone, Copy, Debug, Deserialize, ValueEnum)]
+#[serde(rename_all = "kebab-case")]
 pub enum ThemeChoice {
     /// Light when `$COLORFGBG` says the terminal is light, dark otherwise.
     Auto,
@@ -106,7 +112,10 @@ mod tests {
                 ..
             }))
         ));
-        assert_eq!(cli.theme.resolve().bg, theme::LIGHT.bg);
+        assert_eq!(
+            cli.theme.map(|theme| theme.resolve().bg),
+            Some(theme::LIGHT.bg)
+        );
     }
 
     #[test]

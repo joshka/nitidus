@@ -2,13 +2,15 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 
+use super::Lane;
 use super::response::{Response, Write};
 use crate::mail::{
-    ComposeKind, Draft, FlagChange, Keyword, MailClient, MessageRef, PageQuery, Selection, Submit,
-    Transfer,
+    ComposeKind, Draft, FlagChange, Keyword, MailClient, MessageRef, PageQuery, Receipt, Selection,
+    Submit, Transfer,
 };
+use crate::store::Errand;
 
 /// A request to the worker.
 pub enum Request {
@@ -21,8 +23,14 @@ pub enum Request {
     /// One page of a listing or search.
     Envelopes(Listing),
 
-    /// Read a message, marking it seen.
+    /// How many unread messages each mailbox has.
+    Counts,
+
+    /// Read a message the user selected.
     Read(MessageRef),
+
+    /// Read a message the user may select next.
+    Fetch(MessageRef),
 
     /// Read a message's raw source.
     Source(MessageRef),
@@ -38,6 +46,12 @@ pub enum Request {
 
     /// Move messages to the trash, or delete them there.
     Delete(Selection),
+
+    /// Move messages back to where they came from.
+    BringBack(BringBack),
+
+    /// Do what a run that ended early left undone.
+    Finish(Box<Errand>),
 
     /// Create a mailbox by name.
     CreateMailbox(String),
@@ -71,14 +85,40 @@ pub struct Listing {
 /// What the app does with a listed page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListingPurpose {
-    /// Replace the list: a mailbox opened, a search run, a refresh asked for.
+    /// Show a mailbox never listed before.
     Open,
 
-    /// Append a later page as the selection nears the end.
-    More,
-
-    /// Add new mail found by the periodic check, saying how much arrived.
+    /// Bring the copy of a mailbox up to date.
     Check,
+
+    /// List a whole mailbox, page by page.
+    Pass,
+
+    /// Show what a search found.
+    Search,
+}
+
+impl ListingPurpose {
+    /// The lane a listing for this purpose runs on.
+    fn lane(self) -> Lane {
+        match self {
+            Self::Open | Self::Search => Lane::Read,
+            Self::Check | Self::Pass => Lane::Background,
+        }
+    }
+}
+
+/// Messages moved back, found by `Message-ID` because the move may have renumbered them.
+#[derive(Clone, Debug)]
+pub struct BringBack {
+    /// The mailbox they went to.
+    pub from: String,
+
+    /// Their `Message-ID`s.
+    pub message_ids: Vec<String>,
+
+    /// The mailbox they go back to.
+    pub to: String,
 }
 
 /// A keyword set or cleared on a selection.
@@ -125,18 +165,47 @@ pub enum AfterDownload {
 }
 
 impl Request {
+    /// The lane this request runs on.
+    pub fn lane(&self) -> Lane {
+        match self {
+            Self::Envelopes(listing) => listing.purpose.lane(),
+            Self::Accounts
+            | Self::Mailboxes
+            | Self::Read(_)
+            | Self::Source(_)
+            | Self::Template(_)
+            | Self::Download(_) => Lane::Read,
+            Self::Counts | Self::Fetch(_) => Lane::Background,
+            Self::Flag(_)
+            | Self::Move(_)
+            | Self::Copy(_)
+            | Self::Delete(_)
+            | Self::BringBack(_)
+            | Self::Finish(_)
+            | Self::CreateMailbox(_)
+            | Self::RenameMailbox(_)
+            | Self::DeleteMailbox(_)
+            | Self::Submit(..) => Lane::Write,
+        }
+    }
+
     /// Runs the request over the session and answers it.
     pub fn run(self, client: &mut MailClient) -> Response {
         match self {
             Self::Accounts => answer("list accounts", client.accounts(), Response::Accounts),
             Self::Mailboxes => mailboxes(client),
-            Self::Envelopes(listing) => envelopes(client, listing),
-            Self::Read(message) => read(client, &message),
+            Self::Counts => answer("count", client.count_mailboxes(), Response::Counts),
+            Self::Envelopes(listing) => envelopes(client, &listing),
+            Self::Read(message) | Self::Fetch(message) => read(client, &message),
             Self::Source(message) => source(client, message),
             Self::Flag(update) => flag(client, &update),
             Self::Move(transfer) => moved(client, &transfer),
             Self::Copy(transfer) => copied(client, &transfer),
             Self::Delete(selection) => delete(client, &selection),
+            Self::BringBack(back) => bring_back(client, back),
+            Self::Finish(errand) => {
+                answer("finish", finish(client, *errand), |()| Response::Finished)
+            }
             Self::CreateMailbox(name) => create_mailbox(client, &name),
             Self::RenameMailbox(rename) => rename_mailbox(client, &rename),
             Self::DeleteMailbox(id) => delete_mailbox(client, &id),
@@ -165,12 +234,71 @@ fn mailboxes(client: &mut MailClient) -> Response {
     )
 }
 
-/// One page, answered with the listing it answers.
-fn envelopes(client: &mut MailClient, listing: Listing) -> Response {
+/// One page.
+fn envelopes(client: &mut MailClient, listing: &Listing) -> Response {
     let page = client.list_envelopes(&listing.query);
-    answer("list envelopes", page, |page| {
-        Response::Envelopes(listing, page)
-    })
+    answer("list envelopes", page, Response::Envelopes)
+}
+
+/// Messages moved back, answered with how many were found.
+fn bring_back(client: &mut MailClient, back: BringBack) -> Response {
+    let moved = move_found(client, &back.from, &back.message_ids, &back.to);
+    answer("undo", moved, |count| Response::BroughtBack(back, count))
+}
+
+/// Moves the messages of `from` with these `Message-ID`s to `to`, answering how many there were.
+fn move_found(
+    client: &mut MailClient,
+    from: &str,
+    message_ids: &[String],
+    to: &str,
+) -> Result<usize> {
+    let ids = client.find_messages(from, message_ids)?;
+    let count = ids.len();
+    if count > 0 {
+        let transfer = Transfer {
+            from: Selection {
+                mailbox: from.to_owned(),
+                ids,
+            },
+            to: to.to_owned(),
+        };
+        all_done(&client.move_messages(&transfer)?)?;
+    }
+    Ok(count)
+}
+
+/// Does what is left of an errand. Messages are found by `Message-ID`, so those already gone are
+/// passed over; a draft is saved, because it may have been sent already.
+fn finish(client: &mut MailClient, errand: Errand) -> Result<()> {
+    match errand {
+        Errand::Move {
+            transfer,
+            message_ids,
+        } => {
+            move_found(client, &transfer.from.mailbox, &message_ids, &transfer.to)?;
+            Ok(())
+        }
+        Errand::Delete {
+            selection: Selection { mailbox, .. },
+            message_ids,
+        } => {
+            let ids = client.find_messages(&mailbox, &message_ids)?;
+            if ids.is_empty() {
+                return Ok(());
+            }
+            all_done(&client.delete_messages(&Selection { mailbox, ids })?)
+        }
+        Errand::Send(draft) => all_done(&client.submit(&draft, Submit::SaveDraft)?),
+    }
+}
+
+/// An error naming the items `receipt` says failed, if any did.
+fn all_done(receipt: &Receipt) -> Result<()> {
+    match receipt.errors.as_slice() {
+        [] => Ok(()),
+        [first, ..] => bail!("{first}"),
+    }
 }
 
 /// A message's source as text, answered with the message it belongs to.

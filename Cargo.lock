@@ -1814,9 +1814,11 @@ dependencies = [
  "pimalaya-cli",
  "ratatui",
  "rstest",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
+ "toml",
 ]
 
 [[package]]

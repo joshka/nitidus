@@ -62,9 +62,13 @@ impl<T: Clone> Picker<T> {
     /// The choices the filter keeps, in order.
     fn visible(&self) -> Vec<&(String, T)> {
         let filter = self.filter.to_lowercase();
+        let words: Vec<&str> = filter.split_whitespace().collect();
         self.items
             .iter()
-            .filter(|(label, _)| label.to_lowercase().contains(&filter))
+            .filter(|(label, _)| {
+                let label = label.to_lowercase();
+                words.iter().all(|word| label.contains(word))
+            })
             .collect()
     }
 

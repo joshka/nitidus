@@ -3,11 +3,9 @@
 use super::App;
 use super::action::MailboxAction;
 use super::overlay::{ConfirmFor, Overlay, PickFor, PromptFor};
-use crate::ui::envelope_list::EnvelopeList;
 use crate::ui::overlay::{Confirm, Picker, Prompt};
-use crate::ui::reader::Reader;
 use crate::ui::sidebar::Sidebar;
-use crate::worker::{AccountSpec, MailboxRename, Request, Worker};
+use crate::worker::{AccountSpec, MailboxRename, Request};
 
 impl App {
     /// Performs a mailbox action from the sidebar.
@@ -97,22 +95,21 @@ impl App {
     }
 
     /// Opens account `name` on a fresh worker, starting again from its mailboxes.
-    pub(super) fn switch_account(&mut self, name: String) {
+    pub(super) fn switch_account(&mut self, name: &str) {
         if name == self.sidebar.account {
             return;
         }
+        self.finish_writes();
         let spec = AccountSpec {
             config: self.config.clone(),
-            account: Some(name.clone()),
+            account: Some(name.to_owned()),
+            database: self.database.clone(),
         };
-        self.worker = Worker::spawn(spec);
-        self.pending.clear();
+        *self = Self {
+            sidebar: Sidebar::new(name.to_owned(), self.sidebar.views().to_vec()),
+            stacked: self.stacked,
+            ..Self::new(&spec, self.settings.clone(), None)
+        };
         self.info(format!("Switched to {name}"));
-        self.sidebar = Sidebar::new(name);
-        self.list = EnvelopeList::loading("Inbox".into());
-        self.reader = Reader::default();
-        self.search = None;
-        self.set_focus(super::navigation::Focus::List);
-        self.request("Loading mailboxes", Request::Mailboxes);
     }
 }

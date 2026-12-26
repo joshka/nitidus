@@ -1,6 +1,6 @@
 //! What the worker answers.
 
-use super::request::{AfterDownload, Listing};
+use super::request::{AfterDownload, BringBack};
 use crate::mail::{Draft, EnvelopePage, Mailbox, Message, MessageRef, Receipt, Submit};
 
 /// An answer to one request.
@@ -11,8 +11,11 @@ pub enum Response {
     /// The account's mailboxes.
     Mailboxes(Vec<Mailbox>),
 
-    /// A page, with the listing it answers.
-    Envelopes(Listing, EnvelopePage),
+    /// The mailboxes with their unread counts, where the backend has them.
+    Counts(Vec<Mailbox>),
+
+    /// A page.
+    Envelopes(EnvelopePage),
 
     /// A message, read.
     Message(Box<Message>),
@@ -22,6 +25,12 @@ pub enum Response {
 
     /// A write on messages finished.
     Wrote(Write, Receipt),
+
+    /// Messages were moved back, this many of them.
+    BroughtBack(BringBack, usize),
+
+    /// What an earlier run left undone was done.
+    Finished,
 
     /// A mailbox was created, renamed or deleted; the text says which.
     MailboxesChanged(String),

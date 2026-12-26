@@ -3,12 +3,13 @@
 use anyhow::{Context as _, Result};
 use ratatui::DefaultTerminal;
 
-use super::App;
 use super::action::{ComposeAction, DraftAction};
 use super::overlay::{ConfirmFor, Overlay, PromptFor};
+use super::{App, Awaiting};
 use crate::mail::{
     ComposeKind, Draft, FlagChange, Keyword, MessageRef, Receipt, ReplyScope, Role, Submit,
 };
+use crate::model::Change;
 use crate::system;
 use crate::ui::composer::Composer;
 use crate::ui::movement::{Movement, Navigate};
@@ -37,6 +38,11 @@ impl Drafting {
     /// The draft under review.
     pub fn composer(&self) -> Option<&Composer> {
         self.composer.as_ref()
+    }
+
+    /// Opens `composer` again, as when a send is taken back.
+    pub fn reopen(&mut self, composer: Composer) {
+        self.composer = Some(composer);
     }
 
     /// Scrolls the open draft, answering whether one is open.
@@ -81,7 +87,7 @@ impl App {
     pub(super) fn draft_action(&mut self, action: DraftAction) {
         match action {
             DraftAction::Send => self.send_draft(),
-            DraftAction::Save => self.submit(Submit::SaveDraft),
+            DraftAction::Save => self.save_draft(),
             DraftAction::Edit => self.drafting.edit_requested = true,
             DraftAction::Attach => self.prompt_attachment(),
             DraftAction::Discard => self.confirm_discard(),
@@ -141,34 +147,39 @@ impl App {
         match (self.drafting.unparsed.is_some(), problem) {
             (true, _) => self.error("Fix the draft first (e to edit)"),
             (false, Some(problem)) => self.error(format!("Can't send: {problem}")),
-            (false, None) => self.submit(Submit::Send),
+            (false, None) => {
+                if let Some(composer) = self.drafting.composer.take() {
+                    self.send_soon(Box::new(composer.draft));
+                }
+            }
         }
     }
 
-    /// Sends or saves the draft.
-    fn submit(&mut self, submit: Submit) {
+    /// Saves the draft to the drafts mailbox.
+    fn save_draft(&mut self) {
         let Some(composer) = self.drafting.composer() else {
             return;
         };
         let draft = Box::new(composer.draft.clone());
-        let doing = if submit == Submit::Send {
-            "Sending"
-        } else {
-            "Saving draft"
-        };
-        self.request(doing, Request::Submit(draft, submit));
+        let ticket = self.track("Saving draft", Request::Submit(draft, Submit::SaveDraft));
+        self.awaiting.insert(ticket, Awaiting::Draft);
     }
 
-    /// The draft went out or was saved: close it, mark a replied message answered, and say so.
-    pub(super) fn submitted(&mut self, submit: Submit, receipt: &Receipt) {
-        let closed = self.drafting.composer.take();
-        if let (Submit::Send, Some(source)) =
-            (submit, closed.as_ref().and_then(|c| replied(&c.draft.kind)))
-        {
-            self.list
-                .edit(std::slice::from_ref(&source.id), |envelope| {
-                    envelope.apply(Keyword::Answered, FlagChange::Add);
-                });
+    /// A draft went out or was saved: close it if it is still open, mark a replied message
+    /// answered, and say so.
+    pub(super) fn submitted(
+        &mut self,
+        settles: Option<&Awaiting>,
+        submit: Submit,
+        receipt: &Receipt,
+    ) {
+        if let Some(&Awaiting::Errand(id)) = settles {
+            let sent = self.errand_done(id, receipt);
+            if let Some(source) = sent.as_ref().and_then(|draft| replied(&draft.kind)) {
+                self.answered(source);
+            }
+        } else if let Some(Awaiting::Draft) = settles {
+            self.drafting.composer = None;
         }
         let said = match (submit, receipt.queued) {
             (Submit::Send, false) => "Message sent",
@@ -177,9 +188,20 @@ impl App {
             (Submit::SaveDraft, true) => "Draft queued for the next sync",
         };
         self.report(said.to_owned(), receipt);
-        if self.in_role(Role::Drafts) || self.in_role(Role::Sent) {
-            self.load_envelopes();
+        for role in [Role::Drafts, Role::Sent] {
+            if let Some(mailbox) = self.sidebar.find(role).map(|mailbox| mailbox.id.clone()) {
+                self.check_mailbox(mailbox);
+            }
         }
+    }
+
+    /// Shows a message as answered. The backend flagged it when the reply went out.
+    fn answered(&mut self, source: &MessageRef) {
+        let ids = vec![source.id.clone()];
+        let change = Change::Flag(Keyword::Answered, FlagChange::Add);
+        let effect = self.boxes.change(source.mailbox.clone(), ids, change);
+        self.boxes.confirm(effect, self.latest, &Receipt::default());
+        self.show_list();
     }
 
     /// Asks for a file to attach.

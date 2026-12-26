@@ -11,6 +11,7 @@ mod mailbox;
 mod message;
 mod receipt;
 mod selection;
+mod suggestion;
 
 #[cfg(test)]
 pub mod fixtures;
@@ -26,3 +27,4 @@ pub use mailbox::{Mailbox, Role};
 pub use message::{Headers, Message};
 pub use receipt::{DeleteAction, Receipt};
 pub use selection::{MessageRef, Selection, Transfer};
+pub use suggestion::{Suggestion, suggestions};

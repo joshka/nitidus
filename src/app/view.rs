@@ -2,20 +2,30 @@
 //! any overlay on top.
 
 use ratatui::Frame;
+use ratatui::layout::Flex;
 use ratatui::prelude::*;
 
 use super::navigation::Focus;
 use super::overlay::Overlay;
 use super::{App, keymap};
 use crate::ui::help::Help;
+use crate::ui::layout::Placeholder;
+use crate::ui::progress::Progress;
 use crate::ui::status::Status;
+use crate::ui::theme;
 use crate::ui::topbar::TopBar;
 
 /// The narrowest terminal that shows all three panes; narrower ones show one at a time.
 const THREE_PANES: u16 = 110;
 
+/// The width of a message shown alone.
+const ONE_BY_ONE_WIDTH: u16 = 92;
+
 /// The sidebar's width.
 const SIDEBAR_WIDTH: u16 = 22;
+
+/// The list's share of the height above the reader.
+const STACKED_LIST_PERCENT: u16 = 45;
 
 /// The list's share of the width beside the reader.
 const LIST_PERCENT: u16 = 38;
@@ -45,7 +55,7 @@ impl App {
         TopBar {
             account: &self.sidebar.account,
             place,
-            busy: self.pending.last().copied(),
+            busy: self.doing(),
             tick: self.tick,
         }
     }
@@ -54,7 +64,13 @@ impl App {
     fn render_main(&mut self, frame: &mut Frame<'_>, area: Rect) {
         if let Some(composer) = self.drafting.composer() {
             frame.render_widget(composer, area);
+        } else if let Some(total) = self.one_by_one {
+            self.render_one_by_one(frame, area, total);
+        } else if area.width >= THREE_PANES && self.stacked {
+            self.render_stacked(frame, area);
         } else if area.width >= THREE_PANES {
+            self.list.columns = false;
+            self.reader.dense = false;
             let [sidebar, list, reader] = Layout::horizontal([
                 Constraint::Length(SIDEBAR_WIDTH),
                 Constraint::Percentage(LIST_PERCENT),
@@ -69,8 +85,54 @@ impl App {
         }
     }
 
+    /// The sidebar, and beside it a full-width list of one-line rows over the reader.
+    fn render_stacked(&mut self, frame: &mut Frame<'_>, area: Rect) {
+        let [sidebar, right] =
+            Layout::horizontal([Constraint::Length(SIDEBAR_WIDTH), Constraint::Fill(1)])
+                .areas(area);
+        let [list, reader] = Layout::vertical([
+            Constraint::Percentage(STACKED_LIST_PERCENT),
+            Constraint::Fill(1),
+        ])
+        .areas(right);
+        self.list.columns = true;
+        self.reader.dense = true;
+        frame.render_widget(&self.sidebar, sidebar);
+        frame.render_widget(&mut self.list, list);
+        frame.render_widget(&mut self.reader, reader);
+    }
+
+    /// The message alone in a centred column, under how far through the mailbox it is.
+    fn render_one_by_one(&mut self, frame: &mut Frame<'_>, area: Rect, total: usize) {
+        self.reader.dense = false;
+        let progress = Progress {
+            total,
+            left: self.list.len(),
+            next: self
+                .list
+                .next_after()
+                .map(|next| format!("{} · {}", next.sender(), next.subject_or_placeholder())),
+        };
+        let width = area.width.min(ONE_BY_ONE_WIDTH);
+        let [column] = Layout::horizontal([Constraint::Length(width)])
+            .flex(Flex::Center)
+            .areas(area);
+        let [bar, reader] =
+            Layout::vertical([Constraint::Length(4), Constraint::Fill(1)]).areas(column);
+        let theme = theme();
+        frame.buffer_mut().set_style(area, theme.base(theme.bg));
+        frame.render_widget(&progress, bar);
+        if progress.left == 0 {
+            frame.render_widget(Placeholder("All clear. esc goes back."), reader);
+        } else {
+            frame.render_widget(&mut self.reader, reader);
+        }
+    }
+
     /// One pane at a time; the sidebar sits beside the list.
     fn render_narrow(&mut self, frame: &mut Frame<'_>, area: Rect) {
+        self.list.columns = false;
+        self.reader.dense = false;
         match self.focus {
             Focus::Sidebar => {
                 let [sidebar, list] =
@@ -100,6 +162,9 @@ impl App {
             None => {}
             Some(Overlay::Help) => frame.render_widget(Help(&keymap::help()), area),
             Some(Overlay::Picker(picker, _)) => frame.render_widget(picker, area),
+            Some(Overlay::Palette(picker)) => frame.render_widget(picker, area),
+            Some(Overlay::Go) => frame.render_widget(&self.go_panel(), area),
+            Some(Overlay::Similar(picker)) => frame.render_widget(picker, area),
             Some(Overlay::Prompt(prompt, _)) => frame.render_widget(prompt, area),
             Some(Overlay::Confirm(confirm, _)) => frame.render_widget(confirm, area),
         }

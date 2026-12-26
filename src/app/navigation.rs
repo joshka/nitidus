@@ -1,18 +1,17 @@
 //! Moving around: focus between panes, selections within them, opening mailboxes and messages,
 //! and paging through a mailbox.
 
-use std::time::Instant;
-
 use super::App;
 use super::action::{FocusMove, ListAction};
 use super::keymap::Context;
 use super::overlay::{Overlay, PromptFor};
-use crate::mail::{FlagChange, Keyword, MessageRef, PageQuery, Role};
-use crate::ui::envelope_list::Loading;
+use crate::mail::{MessageRef, Role};
+use crate::model::Query;
+use crate::ui::envelope_list::{Keep, Subjects};
 use crate::ui::layout::PaneFocus;
 use crate::ui::movement::{Movement, Navigate};
-use crate::ui::overlay::Prompt;
-use crate::worker::{Listing, ListingPurpose, Request};
+use crate::ui::overlay::{Picker, Prompt};
+use crate::ui::sidebar::View;
 
 /// The search prompt's hint: the pimdir query language, by example.
 const SEARCH_HINT: &str = "from:ada  subject:engine  is:unread  has:attachment  date:2d";
@@ -51,6 +50,7 @@ impl App {
     pub(super) fn context(&self) -> Context {
         match (self.drafting.is_open(), self.focus) {
             (true, _) => Context::Draft,
+            (false, _) if self.one_by_one.is_some() => Context::OneByOne,
             (false, Focus::Sidebar) => Context::Sidebar,
             (false, Focus::List) if self.list.has_marks() => Context::Marked,
             (false, Focus::List) => Context::List,
@@ -96,6 +96,7 @@ impl App {
             ListAction::Open => self.open_in_reader(),
             ListAction::ToggleMark => self.mark_and_advance(),
             ListAction::MarkAll => self.list.toggle_mark_all(),
+            ListAction::MarkSimilar => self.pick_similar(),
             ListAction::NextMessage => self.step_message(Movement::Down),
             ListAction::PreviousMessage => self.step_message(Movement::Up),
         }
@@ -124,84 +125,31 @@ impl App {
         })
     }
 
-    /// Opens the sidebar's selected mailbox: an empty list, no search, then its first page.
+    /// Opens the sidebar's selected mailbox or view: what is kept of it at once, then what is new.
     pub(super) fn open_mailbox(&mut self) {
-        self.list.replace(Vec::new());
-        self.search = None;
-        self.reader.clear();
-        self.load_envelopes();
+        let query = self.sidebar.view().map(|view| view.query.clone());
+        self.open_list(query);
     }
 
-    /// Lists the open mailbox's first page, replacing the list.
-    pub(super) fn load_envelopes(&mut self) {
+    /// Lists the open mailbox, narrowed to what `search` finds when given.
+    fn open_list(&mut self, search: Option<Query>) {
         let mailbox = self.mailbox();
-        self.list.title = self
-            .sidebar
-            .current()
-            .map_or_else(|| mailbox.clone(), |m| m.label().to_owned());
-        self.list.search.clone_from(&self.search);
-        self.list.loading = Loading::FirstPage;
-        self.last_check = Instant::now();
-        let query = PageQuery::first(mailbox, self.search.clone());
-        self.request(
-            "Loading messages",
-            Request::Envelopes(Listing {
-                query,
-                purpose: ListingPurpose::Open,
-            }),
-        );
-    }
-
-    /// Checks the open mailbox's first page for new mail, in the background.
-    pub(super) fn check_for_mail(&mut self) {
-        self.last_check = Instant::now();
-        let query = PageQuery::first(self.mailbox(), None);
-        self.request(
-            "Checking for mail",
-            Request::Envelopes(Listing {
-                query,
-                purpose: ListingPurpose::Check,
-            }),
-        );
-    }
-
-    /// Lists the next page when the selection nears the end of the list.
-    fn load_more_if_near_end(&mut self) {
-        let Some(page) = self
-            .list
-            .next_page
-            .filter(|_| self.list.loading == Loading::Idle && self.list.near_end())
-        else {
-            return;
+        let title = match (self.sidebar.view(), self.sidebar.current()) {
+            (Some(view), _) => view.name.clone(),
+            (None, Some(open)) => open.label().to_owned(),
+            (None, None) => mailbox.clone(),
         };
-        self.list.loading = Loading::NextPage;
-        let query = PageQuery::first(self.mailbox(), self.search.clone()).at_page(page);
-        self.request(
-            "Loading more",
-            Request::Envelopes(Listing {
-                query,
-                purpose: ListingPurpose::More,
-            }),
-        );
-    }
-
-    /// Reads the selected message into the reader, marking it seen in the list at once.
-    pub(super) fn open_current(&mut self) {
-        let Some(message) = self.current_message() else {
-            self.reader.clear();
-            return;
-        };
-        if self.reader.shows(&message.id) {
-            return;
-        }
-        self.reader.clear();
-        self.reader.loading = true;
-        self.list
-            .edit(std::slice::from_ref(&message.id), |envelope| {
-                envelope.apply(Keyword::Seen, FlagChange::Add);
-            });
-        self.request("Reading", Request::Read(message));
-        self.load_more_if_near_end();
+        let text = search.as_ref().map(|query| query.text().to_owned());
+        self.search = search;
+        self.found_next = None;
+        self.boxes.close_search();
+        self.close_message();
+        self.list.open(title, text);
+        self.opened = Some(mailbox);
+        self.untouched = true;
+        self.check_open_mailbox();
+        self.show_list_keeping(Keep::Top);
+        self.search_backend();
     }
 
     /// Opens the selected message and focuses the reader.
@@ -214,6 +162,23 @@ impl App {
     fn mark_and_advance(&mut self) {
         self.list.toggle_mark();
         self.move_focused(Movement::Down);
+    }
+
+    /// Asks which messages like the selected one to mark.
+    fn pick_similar(&mut self) {
+        let groups = self.list.similar();
+        if groups.is_empty() {
+            self.info("Nothing else here is like this message");
+            return;
+        }
+        let items = groups
+            .into_iter()
+            .map(|group| (format!("{:>3}  {}", group.ids.len(), group.name), group.ids))
+            .collect();
+        self.overlay = Some(Overlay::Similar(Picker::new(
+            "Mark messages like this",
+            items,
+        )));
     }
 
     /// Reads the next or previous message without leaving the reader.
@@ -239,33 +204,113 @@ impl App {
         });
     }
 
+    /// Switches between the reader beside the list and below it.
+    pub(super) fn toggle_layout(&mut self) {
+        self.stacked = !self.stacked;
+        self.info(if self.stacked {
+            "Reader below the list"
+        } else {
+            "Reader beside the list"
+        });
+    }
+
+    /// Switches between tidied subjects and subjects as sent.
+    pub(super) fn toggle_subjects(&mut self) {
+        let said = match self.list.toggle_subjects() {
+            Subjects::AsSent => "Subjects as sent",
+            Subjects::Tidy => "Tidy subjects",
+        };
+        self.info(said);
+    }
+
+    /// Starts or stops going through the mailbox one message at a time.
+    pub(super) fn toggle_one_by_one(&mut self) {
+        let start = self.one_by_one.is_none();
+        self.one_by_one = start.then(|| self.list.len());
+        self.set_focus(if start { Focus::Reader } else { Focus::List });
+    }
+
+    /// Switches bundles on or off.
+    pub(super) fn toggle_bundles(&mut self) {
+        let bundled = self.list.toggle_bundles();
+        self.info(if bundled {
+            "Bundled · z unfolds one"
+        } else {
+            "Every message on its own row"
+        });
+        self.open_current();
+    }
+
+    /// Unfolds the selected bundle, or folds it again.
+    pub(super) fn toggle_fold(&mut self) {
+        if self.list.toggle_fold() {
+            self.open_current();
+        } else {
+            self.info("Not in a bundle");
+        }
+    }
+
     /// Steps back: closes the source, leaves the reader, clears marks, then clears the search.
     pub(super) fn back(&mut self) {
         if self.reader.showing_source() {
             self.reader.toggle_source();
+        } else if self.one_by_one.is_some() {
+            self.toggle_one_by_one();
         } else if self.focus == Focus::Reader {
             self.set_focus(Focus::List);
         } else if self.list.has_marks() {
             self.list.clear_marks();
         } else if self.search.take().is_some() {
-            self.load_envelopes();
+            self.sidebar.close_view();
+            self.open_mailbox();
+        }
+    }
+
+    /// Asks what to call the active search as a view.
+    pub(super) fn prompt_save_view(&mut self) {
+        let Some(search) = self.search.clone() else {
+            self.error("Search first (/), then save it as a view");
+            return;
+        };
+        let title = format!("Save “{}” as a view", search.text());
+        let prompt = Prompt::new(title, "", "Name of the view");
+        self.overlay = Some(Overlay::Prompt(prompt, PromptFor::SaveView));
+    }
+
+    /// Saves the active search as the view `name` and opens it.
+    pub(super) fn save_view(&mut self, name: &str) {
+        if let Some(search) = self.search.clone().filter(|_| !name.is_empty()) {
+            self.sidebar.add_view(View::new(name.to_owned(), search));
+            self.recount();
+            self.open_mailbox();
         }
     }
 
     /// Asks what to search for, starting from the active search.
     pub(super) fn prompt_search(&mut self) {
-        let prompt = Prompt::new(
-            "Search",
-            self.search.clone().unwrap_or_default(),
-            SEARCH_HINT,
-        );
+        let active = self.search.as_ref();
+        self.prompt_search_from(active.map_or_default(|query| query.text().to_owned()));
+    }
+
+    /// Asks what to search for, starting from `text`.
+    fn prompt_search_from(&mut self, text: String) {
+        let prompt = Prompt::new("Search", text, SEARCH_HINT);
         self.overlay = Some(Overlay::Prompt(prompt, PromptFor::Search));
     }
 
     /// Searches the open mailbox for `query`, or lists it plainly when blank.
     pub(super) fn search_for(&mut self, query: String) {
-        self.search = (!query.is_empty()).then_some(query);
-        self.load_envelopes();
+        if query.is_empty() {
+            self.open_list(None);
+            return;
+        }
+        match Query::parse(&query) {
+            Ok(query) => self.open_list(Some(query)),
+            Err(error) => {
+                self.error(error);
+                self.prompt_search_from(query);
+            }
+        }
     }
 }
 

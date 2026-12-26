@@ -25,6 +25,12 @@ pub struct Card<'a> {
 
     /// Attachment names, shown as chips under the fields.
     pub chips: Vec<String>,
+
+    /// Whether to leave out the padding and the gap under the title.
+    pub dense: bool,
+
+    /// What one key does with the message, as the key and what it does.
+    pub actions: Vec<(&'static str, String)>,
 }
 
 /// One labeled field of a card.
@@ -56,22 +62,34 @@ impl Card<'_> {
     /// The card's height: padding, title, a gap, the fields and the chips.
     pub fn height(&self) -> u16 {
         let chips = u16::from(!self.chips.is_empty());
-        2 * PADDING + 2 + cells(self.fields.len()) + chips
+        let spacing = if self.dense { 1 } else { 2 * PADDING + 2 };
+        let actions = match (self.actions.is_empty(), self.dense) {
+            (true, _) => 0,
+            (false, true) => 1,
+            (false, false) => 2,
+        };
+        spacing + cells(self.fields.len()) + chips + actions
     }
 }
 
 impl Widget for &Card<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         buf.set_style(area, Style::new().bg(theme().header));
-        let inner = area.inner(Margin::new(INSET, PADDING));
+        let padding = if self.dense { 0 } else { PADDING };
+        let inner = area.inner(Margin::new(INSET, padding));
         self.title.clone().render(line(inner, 0), buf);
-        let mut row = 2;
+        let mut row = if self.dense { 1 } else { 2 };
         for field in &self.fields {
             field_line(field).render(line(inner, row), buf);
             row += 1;
         }
         if !self.chips.is_empty() {
             chips_line(&self.chips).render(line(inner, row), buf);
+            row += 1;
+        }
+        if !self.actions.is_empty() {
+            let gap = u16::from(!self.dense);
+            actions_line(&self.actions).render(line(inner, row + gap), buf);
         }
     }
 }
@@ -89,6 +107,23 @@ fn field_line(field: &Field) -> Line<'static> {
         Span::styled(label, Style::new().fg(t.faint)),
         Span::styled(field.value.clone(), Style::new().fg(color)),
     ])
+}
+
+/// Each action's key as a chip, then what it does.
+fn actions_line(actions: &[(&'static str, String)]) -> Line<'static> {
+    let t = theme();
+    let action = |(key, text): &(&'static str, String)| {
+        let key_style = Style::new()
+            .fg(t.bar)
+            .bg(t.accent)
+            .add_modifier(Modifier::BOLD);
+        [
+            Span::styled(format!(" {key} "), key_style),
+            Span::styled(format!(" {text}   "), Style::new().fg(t.fg)),
+        ]
+    };
+    let indent = Span::raw(" ".repeat(LABEL_WIDTH + 2));
+    Line::from_iter(std::iter::once(indent).chain(actions.iter().flat_map(action)))
 }
 
 /// The attachment chips, aligned with the field values.
@@ -132,6 +167,8 @@ mod tests {
                 },
             ],
             chips: vec!["notes.pdf".into(), "plan.txt".into()],
+            dense: false,
+            actions: Vec::new(),
         };
 
         let screen = render(44, card.height(), |area, buf| card.render(area, buf));

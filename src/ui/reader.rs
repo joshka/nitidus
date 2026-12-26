@@ -1,6 +1,7 @@
 //! The message reader: a tinted header card above the body, or the raw source.
 
 mod body;
+mod links;
 mod source;
 
 use itertools::Itertools as _;
@@ -12,7 +13,7 @@ use super::card::{Card, Field, Tone};
 use super::layout::{Placeholder, at_most_wide, below, cells};
 use super::movement::{Movement, Navigate};
 use super::{dates, theme};
-use crate::mail::{Address, Headers, Message};
+use crate::mail::{Address, Headers, Message, Suggestion, suggestions};
 
 /// The widest the body is drawn: mail is mostly hard-wrapped near 72–78 columns.
 const MEASURE: u16 = 84;
@@ -37,6 +38,9 @@ pub struct Reader {
 
     /// The first body line shown.
     scroll: u16,
+
+    /// Whether the header card is squeezed, for a short pane.
+    pub dense: bool,
 }
 
 /// What the reader shows.
@@ -56,16 +60,18 @@ impl Reader {
         self.message.as_ref()
     }
 
-    /// Whether the message with `id` is shown.
-    pub fn shows(&self, id: &str) -> bool {
-        self.message
-            .as_ref()
-            .is_some_and(|message| message.id == id)
-    }
-
     /// Clears the reader, ready for the next message.
     pub fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            dense: self.dense,
+            ..Self::default()
+        };
+    }
+
+    /// Clears the reader and waits for a message.
+    pub fn wait(&mut self) {
+        self.clear();
+        self.loading = true;
     }
 
     /// Shows a message just read.
@@ -111,7 +117,13 @@ impl Widget for &mut Reader {
             (View::Source, _) => {
                 source::render(self.source.as_deref(), &mut self.scroll, area, buf);
             }
-            (View::Message, Some(message)) => render_message(message, &mut self.scroll, area, buf),
+            (View::Message, Some(message)) => {
+                let card = Card {
+                    dense: self.dense,
+                    ..card(message)
+                };
+                render_message(message, &card, &mut self.scroll, area, buf);
+            }
             (View::Message, None) => Placeholder(if self.loading {
                 "Loading…"
             } else {
@@ -123,12 +135,19 @@ impl Widget for &mut Reader {
 }
 
 /// The header card, then the body below it.
-fn render_message(message: &Message, scroll: &mut u16, area: Rect, buf: &mut Buffer) {
-    let card = card(message);
+fn render_message(
+    message: &Message,
+    card: &Card<'_>,
+    scroll: &mut u16,
+    area: Rect,
+    buf: &mut Buffer,
+) {
     let height = card.height().min(area.height);
     card.render(Rect { height, ..area }, buf);
     let body = at_most_wide(below(area, height + 1).inner(Margin::new(3, 0)), MEASURE);
-    let lines = body_lines(&reflow(&message.body(usize::from(body.width))));
+    let text = links::mark(&message.body(usize::from(body.width)), &message.links());
+    let lines = body_lines(&reflow(&text));
+    let lines = lines.into_iter().map(links::styled).collect();
     render_scrolled(lines, scroll, body, buf);
 }
 
@@ -148,7 +167,23 @@ fn card(message: &Message) -> Card<'static> {
         title,
         fields: header_fields(headers),
         chips,
+        dense: false,
+        actions: actions(message),
     }
+}
+
+/// What `.` and `U` do with the message, when its text invites anything.
+fn actions(message: &Message) -> Vec<(&'static str, String)> {
+    let key = |suggestion: &Suggestion| match suggestion {
+        Suggestion::Unsubscribe(_) => "U",
+        Suggestion::CopyCode(_) | Suggestion::Open { .. } => ".",
+    };
+    let mut actions: Vec<(&'static str, String)> = suggestions(message)
+        .iter()
+        .map(|suggestion| (key(suggestion), suggestion.label()))
+        .collect();
+    actions.dedup_by_key(|&mut (key, _)| key);
+    actions
 }
 
 /// The sender and recipients, then the date when the message has one.

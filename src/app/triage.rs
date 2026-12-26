@@ -1,8 +1,9 @@
 //! Triage on the marked messages, else the selected one: flags, archive, delete, move and copy.
-//! The list changes at once; the worker confirms, and a failure reloads the list.
+//! The list changes at once; the worker confirms, and a failure puts it back.
 
 use super::App;
 use super::action::Triage;
+use super::outbox::Undo;
 use super::overlay::{ConfirmFor, Overlay, PickFor};
 use crate::mail::{FlagChange, Keyword, Role, Selection, Transfer};
 use crate::ui::overlay::{Confirm, Picker};
@@ -35,21 +36,26 @@ impl App {
         let Some(selection) = self.selection() else {
             return;
         };
-        let change = if self.list.all_have(&selection.ids, keyword) {
-            FlagChange::Remove
+        let (change, opposite) = if self.list.all_have(&selection.ids, keyword) {
+            (FlagChange::Remove, FlagChange::Add)
         } else {
-            FlagChange::Add
+            (FlagChange::Add, FlagChange::Remove)
         };
-        self.list
-            .edit(&selection.ids, |envelope| envelope.apply(keyword, change));
-        self.request(
-            "Updating",
-            Request::Flag(FlagUpdate {
-                selection,
-                keyword,
-                change,
-            }),
-        );
+        let update = |ids, change| FlagUpdate {
+            selection: Selection {
+                mailbox: selection.mailbox.clone(),
+                ids,
+            },
+            keyword,
+            change,
+        };
+        let changing = self.list.without(&selection.ids, keyword, change);
+        let reverse = update(changing, opposite);
+        if keyword == Keyword::Seen {
+            self.leave_seen_alone();
+        }
+        self.outbox.remember(Undo::Flag(reverse));
+        self.send_flag(update(selection.ids.clone(), change));
     }
 
     /// Moves the selection to the archive mailbox.
@@ -71,7 +77,7 @@ impl App {
             return;
         };
         if !self.in_role(Role::Trash) {
-            self.delete(selection);
+            self.send_delete(&selection);
             return;
         }
         let count = selection.ids.len();
@@ -80,12 +86,6 @@ impl App {
             Confirm::new(question),
             ConfirmFor::DeleteForever(selection),
         ));
-    }
-
-    /// Deletes `selection`, dropping it from the list at once.
-    pub(super) fn delete(&mut self, selection: Selection) {
-        self.drop_from_view(&selection.ids);
-        self.request("Deleting", Request::Delete(selection));
     }
 
     /// Asks which mailbox the selection goes to.
@@ -114,8 +114,12 @@ impl App {
     /// Moves the selection to the mailbox with id `to`.
     pub(super) fn move_to(&mut self, to: String) {
         let Some(from) = self.selection() else { return };
-        self.drop_from_view(&from.ids);
-        self.request("Moving", Request::Move(Transfer { from, to }));
+        let archiving = self
+            .sidebar
+            .find(Role::Archive)
+            .is_some_and(|archive| archive.id == to);
+        let said = if archiving { "Archived" } else { "Moved" };
+        self.send_move(&from, to, said);
     }
 
     /// Copies the selection to the mailbox with id `to`.
@@ -123,14 +127,6 @@ impl App {
         let Some(from) = self.selection() else { return };
         self.list.clear_marks();
         self.request("Copying", Request::Copy(Transfer { from, to }));
-    }
-
-    /// Takes messages out of the list and reads whatever is selected next.
-    fn drop_from_view(&mut self, ids: &[String]) {
-        self.list.clear_marks();
-        self.list.remove(ids);
-        self.reader.clear();
-        self.open_current();
     }
 }
 

@@ -1,12 +1,16 @@
 //! The mailbox list, a tinted column on the left with the account at its foot.
 
+use std::collections::HashMap;
+
 use ratatui::prelude::*;
 use ratatui::widgets::Widget;
 
-use super::layout::{Emphasis, PaneFocus, below, line};
+use super::layout::{Emphasis, PaneFocus, below, cells, line};
 use super::movement::{Movement, Navigate};
 use super::theme;
 use crate::mail::{Mailbox, Role};
+use crate::model::Query;
+use crate::settings::ViewSetting;
 
 /// The sidebar's state.
 #[derive(Default)]
@@ -23,15 +27,44 @@ pub struct Sidebar {
     /// The account's name, shown at the foot.
     pub account: String,
 
-    /// The open mailbox's unread count; other mailboxes' counts aren't known cheaply.
-    pub unread: usize,
+    /// How many messages of each mailbox are unread, by id, once known.
+    unread: HashMap<String, usize>,
+
+    /// Whether the backend answered last time it was asked.
+    pub offline: bool,
+
+    /// The saved searches, listed under the mailboxes and run on the inbox.
+    views: Vec<View>,
 }
 
+/// A saved search.
+#[derive(Clone, Debug)]
+pub struct View {
+    /// The name shown.
+    pub name: String,
+
+    /// The search it runs.
+    pub query: Query,
+
+    /// How many messages match, once counted.
+    count: Option<usize>,
+}
+
+/// The views shown when the settings name none.
+const VIEWS: [(&str, &str); 5] = [
+    ("Unread", "is:unread"),
+    ("Flagged", "is:flagged"),
+    ("Files", "has:attachment"),
+    ("Failing CI", "subject:\"run failed\""),
+    ("Last 2 days", "date:2d"),
+];
+
 impl Sidebar {
-    /// A sidebar for `account`, waiting for its mailboxes.
-    pub fn new(account: String) -> Self {
+    /// A sidebar for `account` with `views`, waiting for its mailboxes.
+    pub fn new(account: String, views: Vec<View>) -> Self {
         Self {
             account,
+            views,
             ..Self::default()
         }
     }
@@ -48,9 +81,62 @@ impl Sidebar {
         }
     }
 
-    /// The open mailbox.
+    /// The open mailbox: the selected one, or the inbox under an open view.
     pub fn current(&self) -> Option<&Mailbox> {
-        self.mailboxes.get(self.selected)
+        self.mailboxes
+            .get(self.selected)
+            .or_else(|| self.find(Role::Inbox))
+    }
+
+    /// The open view, if one is selected.
+    pub fn view(&self) -> Option<&View> {
+        self.views
+            .get(self.selected.checked_sub(self.mailboxes.len())?)
+    }
+
+    /// The views' names, in order.
+    pub fn view_names(&self) -> impl Iterator<Item = &str> {
+        self.views.iter().map(|view| view.name.as_str())
+    }
+
+    /// Selects the view at `index`.
+    pub fn select_view(&mut self, index: usize) {
+        self.selected = self.mailboxes.len() + index.min(self.views.len().saturating_sub(1));
+    }
+
+    /// Leaves an open view for the inbox it searches.
+    pub fn close_view(&mut self) {
+        if self.view().is_some() {
+            self.select_role(Role::Inbox);
+        }
+    }
+
+    /// Adds a view and selects it.
+    pub fn add_view(&mut self, view: View) {
+        self.views.push(view);
+        self.selected = self.mailboxes.len() + self.views.len() - 1;
+    }
+
+    /// The views, which stay on the list when the account is switched.
+    pub fn views(&self) -> &[View] {
+        &self.views
+    }
+
+    /// The views' searches, in order.
+    pub fn view_queries(&self) -> Vec<&Query> {
+        self.views.iter().map(|view| &view.query).collect()
+    }
+
+    /// Takes how many messages each view matches, in order.
+    pub fn set_view_counts(&mut self, counts: &[usize]) {
+        for (view, &count) in self.views.iter_mut().zip(counts) {
+            view.count = Some(count);
+        }
+    }
+
+    /// Takes how many messages of `mailbox` are unread.
+    pub fn set_unread(&mut self, mailbox: String, unread: usize) {
+        self.unread.insert(mailbox, unread);
     }
 
     /// Every mailbox, in sidebar order.
@@ -89,7 +175,8 @@ impl Sidebar {
 impl Navigate for Sidebar {
     fn navigate(&mut self, movement: Movement) -> bool {
         let before = self.selected;
-        self.selected = movement.index(self.selected, self.mailboxes.len());
+        let rows = self.mailboxes.len() + self.views.len();
+        self.selected = movement.index(self.selected, rows);
         self.selected != before
     }
 }
@@ -123,8 +210,65 @@ impl Widget for &Sidebar {
                 buf,
             );
         }
+        self.render_views(below(list, cells(self.mailboxes.len()) + 1), buf);
         self.render_account(line(inner, inner.height.saturating_sub(1)), buf);
     }
+}
+
+impl View {
+    /// A view named `name` running `query`, not counted yet.
+    pub fn new(name: String, query: Query) -> Self {
+        Self {
+            name,
+            query,
+            count: None,
+        }
+    }
+
+    /// The views the settings name; their searches were checked when the settings were read.
+    pub fn all(settings: &[ViewSetting]) -> Vec<Self> {
+        let views = settings.iter().filter_map(|view| {
+            let query = Query::parse(&view.query).ok()?;
+            Some(Self::new(view.name.clone(), query))
+        });
+        views.collect()
+    }
+
+    /// The views shown when the settings name none.
+    pub fn standard() -> Vec<Self> {
+        let views = VIEWS.iter().filter_map(|&(name, query)| {
+            let query = Query::parse(query).ok()?;
+            Some(Self::new(name.to_owned(), query))
+        });
+        views.collect()
+    }
+}
+
+/// One view's row, with how many messages match on the right.
+fn render_view(view: &View, emphasis: Emphasis, area: Rect, buf: &mut Buffer) {
+    let t = theme();
+    buf.set_style(area, Style::new().bg(emphasis.background(t.sidebar)));
+    let (edge, name) = match emphasis {
+        Emphasis::Focused => ("▌", Style::new().fg(t.fg).add_modifier(Modifier::BOLD)),
+        Emphasis::Unfocused => (" ", Style::new().fg(t.fg).add_modifier(Modifier::BOLD)),
+        Emphasis::Plain => (" ", Style::new().fg(t.dim)),
+    };
+    let label = vec![
+        Span::styled(edge, Style::new().fg(t.accent)),
+        Span::styled("⌕ ", Style::new().fg(t.accent)),
+        Span::styled(view.name.clone(), name),
+    ];
+    Line::from(label).render(area, buf);
+    if let Some(count) = view.count {
+        render_count(count, Style::new().fg(t.dim), area, buf);
+    }
+}
+
+/// A count at the right edge of a row.
+fn render_count(count: usize, style: Style, area: Rect, buf: &mut Buffer) {
+    Line::styled(format!("{count} "), style)
+        .right_aligned()
+        .render(area, buf);
 }
 
 impl Sidebar {
@@ -143,21 +287,38 @@ impl Sidebar {
             Span::styled(mailbox.label().to_owned(), name),
         ];
         Line::from(label).render(area, buf);
-        if emphasis != Emphasis::Plain && self.unread > 0 {
-            let count = Style::new().fg(t.unread).add_modifier(Modifier::BOLD);
-            Line::styled(format!("{} ", self.unread), count)
-                .right_aligned()
-                .render(area, buf);
+        let unread = self.unread.get(&mailbox.id).copied();
+        if let Some(count) = unread.filter(|&count| count > 0) {
+            let style = Style::new().fg(t.unread).add_modifier(Modifier::BOLD);
+            render_count(count, style, area, buf);
+        }
+    }
+
+    /// The saved searches under their own heading, stopping short of the account line.
+    fn render_views(&self, area: Rect, buf: &mut Buffer) {
+        let heading = Style::new().fg(theme().faint).add_modifier(Modifier::BOLD);
+        if self.views.is_empty() || area.height < 4 {
+            return;
+        }
+        Line::styled(" VIEWS", heading).render(line(area, 0), buf);
+        let rows = 2..area.height.saturating_sub(1);
+        for (row, (index, view)) in rows.zip(self.views.iter().enumerate()) {
+            let index = self.mailboxes.len() + index;
+            let emphasis = Emphasis::of_row(index, self.selected, self.focus);
+            render_view(view, emphasis, line(area, row), buf);
         }
     }
 
     /// The account's name with a status dot.
     fn render_account(&self, area: Rect, buf: &mut Buffer) {
         let t = theme();
-        let account = vec![
-            Span::styled(" ● ", Style::new().fg(t.ok)),
-            Span::styled(self.account.clone(), Style::new().fg(t.dim)),
-        ];
+        let (dot, note) = if self.offline {
+            (Span::styled(" ○ ", Style::new().fg(t.error)), " · offline")
+        } else {
+            (Span::styled(" ● ", Style::new().fg(t.ok)), "")
+        };
+        let name = format!("{}{note}", self.account);
+        let account = vec![dot, Span::styled(name, Style::new().fg(t.dim))];
         Line::from(account).render(area, buf);
     }
 }
@@ -172,7 +333,7 @@ mod tests {
     use crate::ui::test_support::render;
 
     fn sidebar() -> Sidebar {
-        let mut sidebar = Sidebar::new("demo".into());
+        let mut sidebar = Sidebar::new("demo".into(), Vec::new());
         sidebar.set_mailboxes(vec![
             mailbox("Trash", Some("trash")),
             mailbox("Projects", None),
@@ -180,6 +341,8 @@ mod tests {
             mailbox("Archive", None),
             mailbox("Sent", Some("sent")),
         ]);
+        let query = Query::parse("from:dependabot").expect("a search");
+        sidebar.views.push(View::new("Dep bumps".into(), query));
         sidebar
     }
 
@@ -187,9 +350,9 @@ mod tests {
     fn mailboxes_sort_by_role_with_the_inbox_open_and_the_account_below() {
         let mut sidebar = sidebar();
         sidebar.focus = PaneFocus::Focused;
-        sidebar.unread = 3;
+        sidebar.set_unread("INBOX".into(), 3);
 
-        let screen = render(22, 10, |area, buf| (&sidebar).render(area, buf));
+        let screen = render(22, 14, |area, buf| (&sidebar).render(area, buf));
 
         assert_snapshot!(screen, @"
 
@@ -200,6 +363,10 @@ mod tests {
          ▤ Archive
          ▫ Projects
          ✕ Trash
+
+         VIEWS
+
+         ⌕ Dep bumps
          ● demo
         ");
     }
@@ -207,7 +374,7 @@ mod tests {
     #[rstest]
     #[case::down(Movement::Down, "Sent", true)]
     #[case::up_at_the_top(Movement::Up, "INBOX", false)]
-    #[case::bottom(Movement::Bottom, "Trash", true)]
+    #[case::bottom_is_a_view_of_the_inbox(Movement::Bottom, "INBOX", true)]
     fn moving_opens_another_mailbox(
         #[case] movement: Movement,
         #[case] open: &str,
@@ -220,6 +387,24 @@ mod tests {
         assert_eq!(
             (sidebar.current().map(|m| m.name.as_str()), moved),
             (Some(open), changed)
+        );
+    }
+
+    #[test]
+    fn closing_a_view_returns_to_the_inbox_it_searches() {
+        let mut sidebar = sidebar();
+        sidebar.select_view(0);
+        let open = sidebar.view().map(|view| view.name.clone());
+
+        sidebar.close_view();
+
+        assert_eq!(open.as_deref(), Some("Dep bumps"));
+        assert_eq!(
+            (
+                sidebar.view().is_none(),
+                sidebar.current().map(Mailbox::role)
+            ),
+            (true, Some(Role::Inbox))
         );
     }
 

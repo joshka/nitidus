@@ -3,25 +3,37 @@ source: src/app/keymap.rs
 expression: "help.join(\"\\n\")"
 ---
        j k  next / previous
-       g G  first / last
+    home G  first / last (also g g)
    tab h l  switch pane
      enter  open
+         g  go to…
+         :  find a command
+         i  one message at a time
        esc  back / clear
        n p  next / prev (reader)
        s f  toggle read / flag
        a d  archive / delete
+         u  undo
        m y  move / copy to…
        x V  mark / mark all
+         *  mark messages like this
          T  thread view
          C  compact rows
+         W  reader below / beside
+         t  tidy / full subjects
+         z  unfold / fold bundle
+         b  bundle notifications
          c  compose
        r R  reply / reply all
          F  forward
          e  edit draft
        o S  open / save attachments
        L B  links / open in browser
+       1 9  first … ninth link
+       . U  copy code or open page / unsubscribe
          H  message source
          /  search
+         v  save search as a view
     ctrl-r  refresh
      n R D  new / rename / delete
          A  switch account
