@@ -10,7 +10,7 @@ use anyhow::Result;
 use jiff::Timestamp;
 
 use super::{Change, EffectId, Effects, Extent, Mirror, Pass, Query, row_id};
-use crate::mail::{Envelope, EnvelopePage, HIDDEN, Keyword, Message, RETURNED, Receipt};
+use crate::mail::{Envelope, EnvelopePage, HIDDEN, Keyword, Message, Placed, RETURNED, Receipt};
 use crate::store::Store;
 use crate::worker::Ticket;
 
@@ -224,6 +224,44 @@ impl Boxes {
         let mut messages: Vec<(String, Envelope)> = found.into_values().map(owned).collect();
         messages.sort_by_key(|(_, envelope)| envelope.date);
         messages
+    }
+
+    /// The names in `labels` of the mailboxes holding each of the messages `wanted` by
+    /// `Message-ID`, as far as their copies go. `labels` pairs a mailbox's id with its name.
+    pub fn labels(
+        &self,
+        labels: &[(String, String)],
+        wanted: &HashSet<&str>,
+    ) -> HashMap<String, Vec<String>> {
+        let mut found: HashMap<String, Vec<String>> = HashMap::new();
+        for (mailbox, name) in labels {
+            let leaving = self.effects.leaving(mailbox);
+            let envelopes = self.mirrors.get(mailbox).map(Mirror::envelopes);
+            let staying = envelopes.unwrap_or_default().iter();
+            for id in staying
+                .filter(|envelope| !leaving.contains(envelope.id.as_str()))
+                .filter_map(|envelope| envelope.message_id.as_deref())
+                .filter(|id| wanted.contains(id))
+            {
+                found.entry(id.to_owned()).or_default().push(name.clone());
+            }
+        }
+        found
+    }
+
+    /// The mailboxes whose copies hold each of the messages `ids`, where an id is the same in all.
+    pub fn placed(&self, ids: &[String]) -> Vec<Placed> {
+        let holding = |id: &String| {
+            let holds = |mirror: &Mirror| mirror.envelopes().iter().any(|e| e.id == *id);
+            let mirrors = self.mirrors.iter().filter(|(_, mirror)| holds(mirror));
+            mirrors.map(|(mailbox, _)| mailbox.clone()).collect()
+        };
+        ids.iter()
+            .map(|id| Placed {
+                id: id.clone(),
+                mailboxes: holding(id),
+            })
+            .collect()
     }
 
     /// The first `count` messages of the copy of `mailbox`.
@@ -588,6 +626,27 @@ mod tests {
         boxes.first_page("INBOX", asked, page(&["3", "2", "1"], None), 100);
 
         assert_eq!(shown(&boxes), ["3", "1"]);
+    }
+
+    #[test]
+    fn a_message_is_labeled_by_the_copies_it_has_not_left() {
+        let mut boxes = boxes();
+        let labels = [("INBOX".to_owned(), "Work".to_owned())];
+        let ids = |boxes: &Boxes, wanted: &[&str]| {
+            let wanted = boxes
+                .copy("INBOX")
+                .into_iter()
+                .filter(|envelope| wanted.contains(&envelope.id.as_str()))
+                .filter_map(|envelope| envelope.message_id)
+                .collect::<Vec<_>>();
+            let wanted = wanted.iter().map(String::as_str).collect();
+            boxes.labels(&labels, &wanted).len()
+        };
+
+        let before = ids(&boxes, &["1", "2"]);
+        boxes.change("INBOX".into(), vec!["2".into()], Change::Leave);
+
+        assert_eq!((before, ids(&boxes, &["1", "2"])), (2, 1));
     }
 
     #[test]

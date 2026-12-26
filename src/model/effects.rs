@@ -4,6 +4,8 @@
 //! asked for before a change went through may still arrive after it, showing the mailbox as it was,
 //! so a confirmed change keeps applying to such listings until none can be on its way.
 
+use std::collections::HashSet;
+
 use crate::mail::{Envelope, FlagChange, Keyword};
 use crate::worker::Ticket;
 
@@ -99,6 +101,16 @@ impl Effects {
     /// Lays unconfirmed changes over `envelopes`, a copy of what `mailbox` holds.
     pub fn show(&self, mailbox: &str, envelopes: &mut Vec<Envelope>) {
         self.lay_over(mailbox, envelopes, |effect| effect.confirmed.is_none());
+    }
+
+    /// The messages leaving `mailbox` that the backend has yet to confirm.
+    pub fn leaving(&self, mailbox: &str) -> HashSet<&str> {
+        self.entries
+            .iter()
+            .filter(|effect| effect.mailbox == mailbox && effect.confirmed.is_none())
+            .filter(|effect| effect.change == Change::Leave)
+            .flat_map(|effect| effect.ids.iter().map(String::as_str))
+            .collect()
     }
 
     /// Brings a listing asked for with `asked` up to date with what was confirmed since.

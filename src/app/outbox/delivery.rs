@@ -78,10 +78,7 @@ impl App {
         if let Some(effect) = effect {
             self.boxes.confirm(effect, latest, receipt);
         }
-        if matches!(
-            errand,
-            Errand::Copy { .. } | Errand::Flag { .. } | Errand::Save(_)
-        ) {
+        if errand.leaving().is_none() && !matches!(errand, Errand::Send(_)) {
             // Undo never looks these up; a flag is undone by sending its opposite.
             self.outbox.errands.retain(|errand| errand.id != id);
         }
@@ -89,6 +86,10 @@ impl App {
             Errand::Send(draft) => Some(draft),
             Errand::Move { transfer, .. } | Errand::Copy { transfer, .. } => {
                 self.check_mailbox(transfer.to);
+                None
+            }
+            Errand::Label(labeling) => {
+                self.see_label(labeling.selection.mailbox);
                 None
             }
             Errand::Delete { .. } | Errand::Flag { .. } | Errand::Save(_) => None,
@@ -229,7 +230,9 @@ impl App {
     /// they were: ids may have been given out anew since.
     fn show_again(&mut self, errand: &Errand) -> Option<EffectId> {
         let (mailbox, message_ids, change) = match errand {
-            Errand::Send(_) | Errand::Save(_) | Errand::Copy { .. } => return None,
+            Errand::Send(_) | Errand::Save(_) | Errand::Copy { .. } | Errand::Label(_) => {
+                return None;
+            }
             Errand::Move {
                 transfer,
                 message_ids,
@@ -277,6 +280,7 @@ fn first_attempt(errand: Errand) -> (&'static str, Request) {
     match errand {
         Errand::Move { transfer, .. } => ("Moving", Request::Move(transfer)),
         Errand::Copy { transfer, .. } => ("Copying", Request::Copy(transfer)),
+        Errand::Label(labeling) => ("Labeling", Request::Label(labeling)),
         Errand::Save(draft) => ("Saving draft", Request::Submit(draft, Submit::SaveDraft)),
         Errand::Delete { selection, .. } => ("Deleting", Request::Delete(selection)),
         Errand::Flag { update, .. } => ("Updating", Request::Flag(update)),

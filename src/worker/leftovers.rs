@@ -87,6 +87,7 @@ fn clear_entry(client: &mut MailClient, store: &Store, entry: Entry) -> Result<O
         Errand::Send(draft) => send(client, store, entry.id, draft),
         errand @ (Errand::Move { .. }
         | Errand::Copy { .. }
+        | Errand::Label(_)
         | Errand::Delete { .. }
         | Errand::Flag { .. }
         | Errand::Save(_)) => redo(client, store, entry.id, errand),

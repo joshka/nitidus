@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::envelope::Address;
-use super::html;
+use super::{Invitation, html};
 
 /// The schemes the link picker offers.
 const LINK_SCHEMES: [&str; 3] = ["https://", "http://", "mailto:"];
@@ -27,6 +27,10 @@ pub struct Message {
     /// Every leaf part, depth first.
     #[serde(default)]
     parts: Vec<Part>,
+
+    /// The iCalendar text of its calendar part, read separately.
+    #[serde(default)]
+    pub calendar: Option<String>,
 }
 
 /// The decoded headers of a message.
@@ -86,6 +90,10 @@ pub struct Part {
     /// The decoded file name, `None` for an inline body part.
     #[serde(default)]
     pub filename: Option<String>,
+
+    /// Its media type, lowercased.
+    #[serde(default)]
+    mime: String,
 }
 
 impl Message {
@@ -122,6 +130,18 @@ impl Message {
             .iter()
             .filter_map(|part| Some((part.filename.clone()?, part.id.clone())));
         named.collect()
+    }
+
+    /// The id a download takes for the first calendar part.
+    pub fn calendar_part(&self) -> Option<&str> {
+        let mut parts = self.parts.iter();
+        let part = parts.find(|part| part.mime == "text/calendar")?;
+        Some(&part.id)
+    }
+
+    /// The event the message invites to, changes or calls off.
+    pub fn invitation(&self) -> Option<Invitation> {
+        Invitation::read(self.calendar.as_deref()?)
     }
 
     /// Where the sender says a subscription is ended, a page before an address.

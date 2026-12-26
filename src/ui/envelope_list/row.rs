@@ -63,8 +63,8 @@ pub struct Row<'a> {
     /// What it stands for, when it is a folded bundle.
     pub bundle: Option<Summary>,
 
-    /// The mailbox it is in, when the list is drawn from several.
-    pub place: Option<&'a str>,
+    /// The mailbox it is in, when the list is drawn from several, and its labels.
+    pub place: Option<String>,
 }
 
 impl Row<'_> {
@@ -266,9 +266,9 @@ impl Row<'_> {
         Line::styled(number.to_owned(), Style::new().fg(theme().unread)).render(right, buf);
     }
 
-    /// The mailbox the message is in, when the list is drawn from several, answering what is left.
+    /// The mailbox the message is in and its labels, answering what is left.
     fn render_place(&self, area: Rect, buf: &mut Buffer) -> Rect {
-        let Some(place) = self.place else {
+        let Some(place) = &self.place else {
             return area;
         };
         let place = Line::styled(format!("{place}  "), Style::new().fg(theme().dim));

@@ -7,12 +7,12 @@ expression: screen
   MAILBOXES    Move around                                  Read                                                       ▕
                     j k   next / previous                        J K   scroll from the list                            ▕
   ↓ INBOX        home G   first / last (also g g)                o S   open / save attachments                         ▕
-  ✎ Drafts      tab h l   switch pane                              E   whole conversation                              ▕
+  ✎ Drafts      tab h l   switch pane                       E ctrl-e   whole conversation / at the side                ▕
   ↑ Sent          enter   open                                ctrl-f   find in the message                             ▕
   ▤ Archive           g   go to…                                   =   reading width / whole pane           grounds    ▕
-  ! Spam              :   find a command                         L B   links / open in browser                         ▕
+  ! Spam              :   find anything                          L B   links / open in browser                         ▕
   ✕ Trash             i   one message at a time                  1 9   first … ninth link                   Rust       ▕
-                    esc   back / clear                           . U   copy code or open page / unsubscri              ▕
+                    esc   back / clear                           . U   answer, copy code or open page / u              ▕
   VIEWS             n p   next / prev (reader)                   H Y   source / copy part to clipboard                 ▕
                                                                                                                        ▕
   ⌕ Later      Messages                                     Mailboxes                                                  ▕
@@ -21,7 +21,7 @@ expression: screen
   ⌕ Files             w   hide until later                         v   save search as a view
   ⌕ Failing         M X   make a rule / run rules             ctrl-r   refresh
   ⌕ Last 2 d          u   undo                                 n R D   new / rename / delete
-                    m y   move / copy to…                          A   switch account
+                  m y +   move / copy / label                    A P   switch account / theme
                     x V   mark / mark all                          q   quit
                       *   mark messages like this
                       T   thread view

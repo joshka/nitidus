@@ -10,7 +10,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use super::Store;
-use crate::mail::{Draft, FlagUpdate, Selection, Transfer};
+use crate::mail::{Draft, FlagUpdate, Labeling, Selection, Transfer};
 
 /// A write to finish.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -51,6 +51,9 @@ pub enum Errand {
         message_ids: Vec<String>,
     },
 
+    /// A label to put on messages or take off.
+    Label(Labeling),
+
     /// A draft to send.
     Send(Box<Draft>),
 
@@ -64,7 +67,11 @@ impl Errand {
         match self {
             Self::Move { transfer, .. } => Some(&transfer.from),
             Self::Delete { selection, .. } => Some(selection),
-            Self::Flag { .. } | Self::Copy { .. } | Self::Send(_) | Self::Save(_) => None,
+            Self::Flag { .. }
+            | Self::Copy { .. }
+            | Self::Label(_)
+            | Self::Send(_)
+            | Self::Save(_) => None,
         }
     }
 }

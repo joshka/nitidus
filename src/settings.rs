@@ -4,16 +4,18 @@
 //! is read for them. Everything else has a default, so the file need not exist, and a key it
 //! doesn't know is an error rather than a silent typo.
 
+mod write;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs};
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
 
 use crate::cli::ThemeChoice;
-use crate::mail::OwnAccounts;
+use crate::mail::{OwnAccounts, email_of};
 use crate::model::{Query, Rule};
 use crate::ui::theme::Theme;
 
@@ -56,6 +58,9 @@ pub struct Settings {
     /// How new mail is announced.
     pub notify: NotifySettings,
 
+    /// More addresses each account sends from, by the account's name.
+    pub senders: BTreeMap<String, Vec<String>>,
+
     /// Whose keys to follow, under any of `keys`.
     pub key_style: KeyStyle,
 
@@ -72,8 +77,13 @@ pub struct Settings {
 impl Settings {
     /// The palette to draw with.
     pub fn palette(&self) -> Theme {
+        self.theme_choice().resolve()
+    }
+
+    /// The palette picked, on the command line or else in the file.
+    pub fn theme_choice(&self) -> ThemeChoice {
         let choice = self.picked_theme.or(self.theme);
-        choice.unwrap_or(ThemeChoice::Auto).resolve()
+        choice.unwrap_or(ThemeChoice::Auto)
     }
 }
 
@@ -304,6 +314,10 @@ impl Settings {
     /// An error naming the first account or search that can't be read.
     fn check(&self) -> Result<()> {
         self.accounts.check()?;
+        let mut senders = self.senders.values().flatten();
+        if let Some(lost) = senders.find(|sender| !email_of(sender).contains('@')) {
+            bail!("the sender {lost:?} is not an address");
+        }
         for view in self.views.iter().flatten() {
             Query::parse(&view.query)
                 .map_err(|error| anyhow!("the view {}: {error}", view.name))?;
@@ -450,6 +464,13 @@ mod tests {
             error.contains("second") && error.contains("config.toml"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn a_sender_that_is_no_address_is_named() {
+        let error = settings("[senders]\nhome = [\"a@x.test\", \"Ada\"]\n").expect_err("a refusal");
+
+        assert!(format!("{error:#}").contains("\"Ada\""), "{error:#}");
     }
 
     #[test]

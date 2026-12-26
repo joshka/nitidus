@@ -16,13 +16,19 @@ impl Awaiting {
                 listing.purpose,
                 ListingPurpose::Check | ListingPurpose::Pass | ListingPurpose::Stock
             ),
-            Self::Errand(_) | Self::BringBack(_) | Self::QuickReply | Self::Read(_) => false,
+            Self::Errand(_)
+            | Self::BringBack(_)
+            | Self::Labels(_)
+            | Self::QuickReply
+            | Self::LetterTo(_)
+            | Self::Read(_) => false,
         }
     }
 }
 
 impl App {
     /// Folds in the answer to the request with `ticket`.
+    #[expect(clippy::too_many_lines, reason = "one line per response")]
     pub(super) fn on_response(&mut self, ticket: Ticket, response: Response) {
         let settles = self.awaiting.remove(&ticket);
         self.hear(&response);
@@ -37,6 +43,7 @@ impl App {
             }
             Response::Message(message) => self.message_arrived(settles.as_ref(), *message),
             Response::Source(message, source) => self.source_read(&message, source),
+            Response::Labels(placed) => self.pick_label(placed),
             Response::Wrote(write, receipt) => self.wrote(settles.as_ref(), &write, &receipt),
             Response::BroughtBack(back, count) => self.brought_back(back, count),
             Response::Finished => self.finished(settles.as_ref()),
@@ -51,10 +58,14 @@ impl App {
         }
     }
 
-    /// A draft's template arrived, for a reply box or to be written in the editor.
-    fn template_arrived(&mut self, settles: Option<&Awaiting>, draft: Draft) {
+    /// A draft's template arrived, for a reply box, for someone already picked, or to be written in
+    /// the editor.
+    fn template_arrived(&mut self, settles: Option<&Awaiting>, mut draft: Draft) {
+        self.answer_as_addressed(&mut draft);
         if let Some(Awaiting::QuickReply) = settles {
             self.reply_ready(draft);
+        } else if let Some(Awaiting::LetterTo(address)) = settles {
+            self.letter_ready(address, draft);
         } else {
             self.draft_ready(draft);
         }
@@ -157,6 +168,12 @@ impl App {
     /// A request failed: put right what counted on it, and show the error with its causes unless
     /// nobody was waiting for it.
     fn failed(&mut self, settles: Option<Awaiting>, failure: &Failure) {
+        if let Some(Awaiting::Labels(ids)) = &settles
+            && failure.reach != Reach::Refused
+        {
+            self.pick_label_offline(ids);
+            return;
+        }
         let quiet = match &settles {
             Some(settles) => settles.is_quiet(),
             None => failure.action == "count",
@@ -187,7 +204,7 @@ impl App {
         match settles {
             Awaiting::Errand(id) => self.errand_failed(id, reach),
             Awaiting::BringBack(back) if reach != Reach::Refused => self.bring_back_later(back),
-            Awaiting::BringBack(_) => {}
+            Awaiting::BringBack(_) | Awaiting::Labels(_) | Awaiting::LetterTo(_) => {}
             Awaiting::QuickReply => self.reply_failed(),
             Awaiting::Read(asked) => self.read_failed(&asked),
             Awaiting::Ahead(asked) => self.fetched_ahead(&asked, None),

@@ -26,6 +26,7 @@ impl App {
             ReadAction::Source => self.toggle_source(),
             ReadAction::Find => self.prompt_find(),
             ReadAction::Conversation => self.toggle_conversation(),
+            ReadAction::Drawer => self.open_drawer(),
             ReadAction::Copy => self.open_copy(),
             ReadAction::Scroll(movement) => self.reader.nudge(movement),
         }
@@ -140,10 +141,12 @@ impl App {
         }
     }
 
-    /// Copies the message's code, or opens the page it is about.
+    /// Asks for the answer to an invitation, copies the message's code, or opens the page it is
+    /// about.
     fn act_on_message(&mut self) {
         let suggested = self.reader.message().map_or_default(suggestions);
         match suggested.first() {
+            Some(Suggestion::Answer) => self.overlay = Some(Overlay::Answer),
             Some(Suggestion::CopyCode(code)) => match system::copy(code) {
                 Ok(()) => self.info(format!("Copied {code}")),
                 Err(error) => self.error(format!("{error:#}")),
@@ -162,7 +165,7 @@ impl App {
             .into_iter()
             .find_map(|suggestion| match suggestion {
                 Suggestion::Unsubscribe(link) => Some(link),
-                Suggestion::CopyCode(_) | Suggestion::Open { .. } => None,
+                Suggestion::Answer | Suggestion::CopyCode(_) | Suggestion::Open { .. } => None,
             });
         let Some(link) = link else {
             self.error("No unsubscribe link in this message");

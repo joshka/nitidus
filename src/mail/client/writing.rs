@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
 use himalaya::account::context::Account;
+use jiff::Timestamp;
 
 use super::{Format, MailClient};
-use crate::mail::draft::{Thread, template_argv};
+use crate::mail::draft::{ANSWER_FILE, Thread, template_argv};
 use crate::mail::envelope::Address;
 use crate::mail::{
     ComposeKind, Draft, FlagChange, Keyword, Message, MessageRef, Receipt, Selection, Submit,
@@ -90,6 +91,7 @@ impl MailClient {
     pub fn submit(&mut self, draft: &Draft, submit: Submit) -> Result<Receipt> {
         let body = temporary(draft.body.as_bytes())?;
         let receipt = match (&draft.kind, &draft.thread) {
+            _ if draft.rsvp.is_some() => self.submit_answer(draft, body.path(), submit),
             (ComposeKind::Reply { .. } | ComposeKind::Draft(_), Some(thread)) => {
                 self.submit_threaded(draft, thread, body.path(), submit)
             }
@@ -128,7 +130,31 @@ impl MailClient {
         let argv = draft.build_argv(utf8(body)?);
         let built = self.run_into(Format::Raw, argv.iter().map(String::as_str))?;
         let built = built.bytes.context("himalaya built no message")?;
-        let message = temporary(&thread.head(&built))?;
+        self.submit_built(&thread.head(&built), submit)
+    }
+
+    /// Submits the answer to an invitation: a message with the answer as a calendar part, which is
+    /// what the organizer's calendar reads.
+    fn submit_answer(&mut self, draft: &Draft, body: &Path, submit: Submit) -> Result<Receipt> {
+        let rsvp = draft.rsvp.as_ref().context("no answer to give")?;
+        let own = self.configured_account()?.email;
+        let calendar = rsvp.calendar(own.as_deref(), Timestamp::now())?;
+        let dir = tempfile::tempdir().context("create a temporary directory")?;
+        let file = dir.path().join(ANSWER_FILE);
+        std::fs::write(&file, calendar).context("write the answer")?;
+        let mut draft = draft.clone();
+        draft.attach.push(file);
+        let argv = draft.build_argv(utf8(body)?);
+        let built = self.run_into(Format::Raw, argv.iter().map(String::as_str))?;
+        let built = built.bytes.context("himalaya built no message")?;
+        let labeled = labeled_reply(&built)?;
+        let thread = draft.thread.unwrap_or_default();
+        self.submit_built(&thread.head(&labeled), submit)
+    }
+
+    /// Sends or saves `message` as it is.
+    fn submit_built(&mut self, message: &[u8], submit: Submit) -> Result<Receipt> {
+        let message = temporary(message)?;
         let path = utf8(message.path())?;
         match submit {
             Submit::Send => self.run(["message", "send", "--", path]),
@@ -197,6 +223,18 @@ fn thread(kind: &ComposeKind, source: &Message) -> Option<Thread> {
         ComposeKind::Forward(_) => Thread::forwarding(&source.headers),
         ComposeKind::New | ComposeKind::Draft(_) => None,
     }
+}
+
+/// `built` with its last calendar part labeled a reply. `--attach` takes the media type from the
+/// file name and has no way to give the `method`, without which calendars ignore the part.
+fn labeled_reply(built: &[u8]) -> Result<Vec<u8>> {
+    let label = b"Content-Type: text/calendar";
+    let mut windows = built.windows(label.len());
+    let at = windows
+        .rposition(|window| window == label)
+        .context("himalaya built no calendar part")?;
+    let (before, after) = built.split_at(at + label.len());
+    Ok([before, b"; method=REPLY; charset=utf-8", after].concat())
 }
 
 /// The account's signature under its separator, empty without one. No command prints it, so the

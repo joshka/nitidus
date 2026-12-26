@@ -64,7 +64,7 @@ impl App {
     }
 
     /// The people `typed` could mean.
-    fn people(&mut self, typed: &str) -> Vec<Address> {
+    pub(super) fn people(&mut self, typed: &str) -> Vec<Address> {
         if typed.is_empty() {
             return Vec::new();
         }

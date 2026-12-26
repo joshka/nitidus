@@ -10,7 +10,9 @@
 - Let Himalaya build and send messages. Compose, reply, and forward start from its JSON template and
   go back through its flags, with `--posting-style none` and an empty `--signature`, as the body the
   user edited already holds the quote and signature. nitidus writes no MIME of its own, only the two
-  threading headers it puts before a built reply ([decision 5](../decisions/0005-local-copy.md)).
+  threading headers it puts before a built reply ([decision 5](../decisions/0005-local-copy.md)) and
+  the `method=REPLY` label on the calendar part of an answer to an invitation, which `--attach`
+  can't give and calendars need.
 - Never send mail twice. A send whose answer was lost opens the draft again; other writes may be
   repeated, finding their messages by `Message-ID` (`MailClient::find_messages`).
 - Treat a partial outcome as a result: act on what succeeded and report each item that failed.

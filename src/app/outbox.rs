@@ -15,7 +15,9 @@ use super::everywhere::Marking;
 use super::overlay::Overlay;
 use super::triage::plural;
 use super::{App, Awaiting};
-use crate::mail::{Draft, Envelope, FlagChange, FlagUpdate, Mark, Role, Selection, Transfer};
+use crate::mail::{
+    Draft, Envelope, FlagChange, FlagUpdate, Labeling, Mark, Role, Selection, Transfer,
+};
 use crate::model::{Change, EffectId};
 use crate::store::Errand;
 use crate::ui::composer::Composer;
@@ -94,6 +96,9 @@ pub enum Undo {
     /// A flag change, as the update that reverses it.
     Flag(FlagUpdate),
 
+    /// A label put on or taken off, as the labeling that reverses it.
+    Label(Labeling),
+
     /// Several steps done as one.
     Several(Vec<Self>),
 
@@ -107,7 +112,7 @@ impl Undo {
         match self {
             Self::Errand(id) => vec![*id],
             Self::Several(steps) => steps.iter().flat_map(Self::errands).collect(),
-            Self::Flag(_) | Self::Snooze(_) => Vec::new(),
+            Self::Flag(_) | Self::Label(_) | Self::Snooze(_) => Vec::new(),
         }
     }
 }
@@ -145,6 +150,22 @@ impl Outbox {
             .sum()
     }
 
+    /// The labelings still to go out, oldest first.
+    pub fn labelings(&self) -> impl Iterator<Item = &Labeling> {
+        let waiting = self.errands.iter();
+        waiting
+            .filter(|errand| errand.state != State::Done)
+            .filter_map(|errand| match &errand.errand {
+                Errand::Label(labeling) => Some(labeling),
+                Errand::Move { .. }
+                | Errand::Copy { .. }
+                | Errand::Delete { .. }
+                | Errand::Flag { .. }
+                | Errand::Send(_)
+                | Errand::Save(_) => None,
+            })
+    }
+
     /// The errand numbered `id`.
     fn get_mut(&mut self, id: i64) -> Option<&mut Outgoing> {
         self.errands.iter_mut().find(|errand| errand.id == id)
@@ -160,6 +181,7 @@ impl Outbox {
                 Errand::Send(draft) => Some((errand.id, &**draft, errand.due)),
                 Errand::Move { .. }
                 | Errand::Copy { .. }
+                | Errand::Label(_)
                 | Errand::Delete { .. }
                 | Errand::Flag { .. }
                 | Errand::Save(_) => None,
@@ -371,6 +393,7 @@ impl App {
     fn take_back(&mut self, step: Undo) {
         match step {
             Undo::Flag(update) => self.reverse_flag(update),
+            Undo::Label(labeling) => self.reverse_labeling(labeling),
             Undo::Snooze(before) => self.reverse_snooze(before),
             Undo::Errand(id) => self.undo_errand(id),
             Undo::Several(steps) => self.take_back_all(steps),
@@ -419,7 +442,9 @@ impl App {
             }
             Errand::Move { transfer, .. } => self.put_back(&transfer.from),
             Errand::Delete { selection, .. } => self.put_back(&selection),
-            Errand::Flag { .. } | Errand::Copy { .. } | Errand::Save(_) => self.show_list(),
+            Errand::Flag { .. } | Errand::Copy { .. } | Errand::Label(_) | Errand::Save(_) => {
+                self.show_list();
+            }
         }
     }
 
@@ -466,7 +491,7 @@ impl App {
         let lost = "Too late to undo: the messages can't be found again";
         let (done, message_ids) = match errand {
             Errand::Send(_) => return Err("Already sent"),
-            Errand::Flag { .. } | Errand::Copy { .. } | Errand::Save(_) => {
+            Errand::Flag { .. } | Errand::Copy { .. } | Errand::Label(_) | Errand::Save(_) => {
                 return Err("Nothing to undo");
             }
             Errand::Move {

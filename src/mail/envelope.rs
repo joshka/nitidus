@@ -289,6 +289,15 @@ impl Address {
     }
 }
 
+/// The address alone in `written`, which may put a name before it.
+pub fn email_of(written: &str) -> &str {
+    let angled = written.rsplit_once('<').map(|(_, rest)| rest);
+    angled
+        .and_then(|rest| rest.split('>').next())
+        .unwrap_or(written)
+        .trim()
+}
+
 impl fmt::Display for Address {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.name {

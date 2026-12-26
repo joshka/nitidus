@@ -303,8 +303,10 @@ impl App {
         if whole { Extent::Whole } else { Extent::Part }
     }
 
-    /// Counts the sidebar's views and mailboxes from their copies.
+    /// Counts the sidebar's views and mailboxes from their copies, and names the labels they show.
     pub(super) fn recount(&mut self) {
+        let labels = self.label_names();
+        self.list.labels = self.boxes.labels(&labels, &self.list.message_ids());
         if let Some(inbox) = self.sidebar.find(Role::Inbox).map(|inbox| inbox.id.clone()) {
             let queries = self.sidebar.view_queries();
             if let Some(counts) = self.boxes.counts(&inbox, &queries) {

@@ -88,20 +88,26 @@ impl App {
             .go_targets()
             .into_iter()
             .find(|&(key, ..)| key == pressed);
-        match found.map(|(.., target)| target) {
-            Some(Target::Top) => self.move_focused(Movement::Top),
-            Some(Target::Bottom) => self.move_focused(Movement::Bottom),
-            Some(Target::Mailbox(id)) => {
+        if let Some((.., target)) = found {
+            self.go_to(target);
+        }
+    }
+
+    /// Goes to `target`.
+    pub(super) fn go_to(&mut self, target: Target) {
+        match target {
+            Target::Top => self.move_focused(Movement::Top),
+            Target::Bottom => self.move_focused(Movement::Bottom),
+            Target::Mailbox(id) => {
                 self.sidebar.select_named(&id);
                 self.set_focus(Focus::List);
                 self.open_mailbox();
             }
-            Some(Target::View(index)) => {
+            Target::View(index) => {
                 self.sidebar.select_view(index);
                 self.set_focus(Focus::List);
                 self.open_mailbox();
             }
-            None => {}
         }
     }
 }

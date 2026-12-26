@@ -4,13 +4,16 @@ use ratatui::prelude::*;
 
 use super::body::{body_lines, reflow};
 use super::links;
-use crate::mail::Message;
+use crate::mail::{Message, MessageRef};
 use crate::ui::{dates, theme};
 
 /// One message of a conversation.
 pub struct Turn {
     /// Who wrote it.
     pub sender: String,
+
+    /// Where it is.
+    pub place: MessageRef,
 
     /// The message, `None` until it is read.
     pub message: Option<Message>,
@@ -43,23 +46,26 @@ fn heading(turn: &Turn) -> Line<'static> {
     } else {
         ("", t.fg)
     };
-    let date = turn
-        .message
-        .as_ref()
-        .and_then(|message| message.headers.date.as_deref())
-        .map_or_default(dates::long);
     Line::from(vec![
         Span::styled(mark, Style::new().fg(t.accent)),
         Span::styled(
             turn.sender.clone(),
             Style::new().fg(color).add_modifier(Modifier::BOLD),
         ),
-        Span::styled(format!("   {date}"), Style::new().fg(t.dim)),
+        Span::styled(format!("   {}", sent(turn)), Style::new().fg(t.dim)),
     ])
 }
 
+/// When a message was sent, blank until it is read.
+pub fn sent(turn: &Turn) -> String {
+    let headers = turn.message.as_ref().map(|message| &message.headers);
+    headers
+        .and_then(|headers| headers.date.as_deref())
+        .map_or_default(dates::long)
+}
+
 /// What a message adds to the conversation.
-fn words(turn: &Turn, width: u16) -> Vec<Line<'static>> {
+pub fn words(turn: &Turn, width: u16) -> Vec<Line<'static>> {
     let Some(message) = &turn.message else {
         let waiting = Style::new().fg(theme().dim);
         return vec![Line::styled("Loading…", waiting)];
@@ -78,7 +84,7 @@ fn words(turn: &Turn, width: u16) -> Vec<Line<'static>> {
 }
 
 /// `body` up to the quote or signature it ends with, and the line introducing the quote.
-fn own_words(body: &str) -> &str {
+pub fn own_words(body: &str) -> &str {
     let signed = body.rfind("\n-- \n").unwrap_or(body.len());
     let mut end = signed;
     let mut in_quote = false;

@@ -71,7 +71,7 @@ impl App {
     }
 
     /// Lists the first page of `mailbox`.
-    fn look_at(&mut self, mailbox: String) {
+    pub(super) fn look_at(&mut self, mailbox: String) {
         self.boxes.load(&mailbox);
         let listing = Listing {
             query: PageQuery::first(mailbox, None),

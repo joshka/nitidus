@@ -227,7 +227,26 @@ impl MailClient {
     /// Reads a message, its flags left alone.
     pub fn read_message(&mut self, message: &MessageRef) -> Result<Message> {
         let argv = ["message", "read", "-m", &message.mailbox, "--", &message.id];
-        self.run(argv)?.decode()
+        let mut read: Message = self.run(argv)?.decode()?;
+        if let Some(part) = read.calendar_part().map(str::to_owned) {
+            read.calendar = self.read_calendar(message, &part)?;
+        }
+        Ok(read)
+    }
+
+    /// The calendar text in `part` of a message, which `message read` only names. `None` when the
+    /// backend won't give it, so the rest of the message can still be read.
+    fn read_calendar(&mut self, message: &MessageRef, part: &str) -> Result<Option<String>> {
+        let dir = tempfile::tempdir().context("create a temporary directory")?;
+        let paths = match self.download_attachments(message, Some(part), dir.path()) {
+            Err(error) if Reach::of(&error) == Reach::Refused => return Ok(None),
+            paths => paths?,
+        };
+        let Some(path) = paths.first() else {
+            return Ok(None);
+        };
+        let bytes = std::fs::read(path).context("read the calendar part")?;
+        Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
     }
 
     /// The raw RFC 5322 source, flags left alone.

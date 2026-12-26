@@ -14,6 +14,7 @@ anyhow = "1"
 clap = { version = "4.5", features = ["derive"] }
 himalaya = "3.0.0"
 html2text = { version = "0.17", features = ["css"] }
+ical = { package = "ical-rs", version = "0.7.3", default-features = false, features = ["parser", "tzdb"] }
 io-pimdir = { version = "1.0.0", default-features = false, features = ["client", "mail"] }
 itertools = "0.16"
 jiff = { version = "1", default-features = false, features = ["serde", "std", "tz-system", "tzdb-zoneinfo"] }
