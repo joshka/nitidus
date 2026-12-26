@@ -205,6 +205,11 @@ impl App {
             Some(Overlay::Similar(picker)) => frame.render_widget(picker, area),
             Some(Overlay::Rule(MakingRule::Do(picker, _))) => frame.render_widget(picker, area),
             Some(Overlay::Recipients(field, _)) => frame.render_widget(field, area),
+            Some(Overlay::QuickReply(reply)) => {
+                let reader = self.panes.reader;
+                let under = if reader.is_empty() { area } else { reader };
+                frame.render_widget(&reply.field, under);
+            }
             Some(Overlay::Detach(picker)) => frame.render_widget(picker, area),
             Some(Overlay::Attachment(picker, _)) => frame.render_widget(picker, area),
             Some(Overlay::Scheduled(picker)) => frame.render_widget(picker, area),

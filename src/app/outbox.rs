@@ -10,6 +10,8 @@ mod delivery;
 
 use jiff::{SignedDuration, Timestamp};
 
+use super::connection::Connection;
+use super::everywhere::Marking;
 use super::overlay::Overlay;
 use super::triage::plural;
 use super::{App, Awaiting};
@@ -132,6 +134,17 @@ impl Outbox {
         self.returning.len() < before
     }
 
+    /// How many messages `step` took off the screen that haven't left their mailbox yet.
+    fn still_here(&self, step: &Undo) -> usize {
+        let taken_back = step.errands();
+        let errands = self.errands.iter();
+        errands
+            .filter(|errand| errand.state == State::Waiting && taken_back.contains(&errand.id))
+            .filter_map(|errand| errand.errand.leaving())
+            .map(|selection| selection.ids.len())
+            .sum()
+    }
+
     /// The errand numbered `id`.
     fn get_mut(&mut self, id: i64) -> Option<&mut Outgoing> {
         self.errands.iter_mut().find(|errand| errand.id == id)
@@ -145,7 +158,11 @@ impl Outbox {
             .filter(|errand| errand.state == State::Waiting && errand.attempt == Attempt::First)
             .filter_map(|errand| match &errand.errand {
                 Errand::Send(draft) => Some((errand.id, &**draft, errand.due)),
-                Errand::Move { .. } | Errand::Delete { .. } | Errand::Flag { .. } => None,
+                Errand::Move { .. }
+                | Errand::Copy { .. }
+                | Errand::Delete { .. }
+                | Errand::Flag { .. }
+                | Errand::Save(_) => None,
             })
             .collect();
         waiting.sort_by_key(|&(.., due)| due);
@@ -185,44 +202,95 @@ impl App {
         SignedDuration::from_secs(i64::from(self.settings.undo.seconds))
     }
 
-    /// Moves `selection` to the mailbox `to`, saying `said` of it.
-    pub(super) fn send_move(&mut self, selection: &Selection, to: String, said: &str) {
-        let transfer = Transfer {
-            from: selection.clone(),
-            to,
-            marks: Vec::new(),
-        };
-        self.send_transfer(transfer, said);
+    /// Moves messages to the mailbox `to`, setting and clearing `marks`, saying `said` of it. Those
+    /// there already stay.
+    pub(super) fn send_move(
+        &mut self,
+        selections: Vec<Selection>,
+        to: &str,
+        marks: &[Mark],
+        said: &str,
+    ) {
+        let leaving = selections
+            .into_iter()
+            .filter(|selection| selection.mailbox != to);
+        let errands = leaving
+            .map(|from| Errand::Move {
+                message_ids: self.message_ids_of(&from),
+                transfer: Transfer {
+                    from,
+                    to: to.to_owned(),
+                    marks: marks.to_vec(),
+                },
+            })
+            .collect();
+        self.take_off_screen(errands, said);
     }
 
-    /// Moves messages, changing the keywords `transfer` names, saying `said` of it.
-    pub(super) fn send_transfer(&mut self, transfer: Transfer, said: &str) {
-        let selection = transfer.from.clone();
-        let envelopes = self.list.envelopes_among(&selection.ids);
-        let errand = Errand::Move {
-            message_ids: message_ids(&envelopes),
-            transfer,
-        };
-        self.take_off_screen(errand, &selection, said);
+    /// Deletes messages.
+    pub(super) fn send_delete(&mut self, selections: Vec<Selection>) {
+        let errands = selections
+            .into_iter()
+            .map(|selection| Errand::Delete {
+                message_ids: self.message_ids_of(&selection),
+                selection,
+            })
+            .collect();
+        self.take_off_screen(errands, "Deleted");
     }
 
-    /// Deletes `selection`.
-    pub(super) fn send_delete(&mut self, selection: &Selection) {
-        let envelopes = self.list.envelopes_among(&selection.ids);
-        let errand = Errand::Delete {
-            message_ids: message_ids(&envelopes),
-            selection: selection.clone(),
-        };
-        self.take_off_screen(errand, selection, "Deleted");
+    /// Copies messages to the mailbox `to`.
+    pub(super) fn send_copy(&mut self, selections: Vec<Selection>, to: &str) {
+        for from in selections {
+            let errand = Errand::Copy {
+                message_ids: self.message_ids_of(&from),
+                transfer: Transfer {
+                    from,
+                    to: to.to_owned(),
+                    marks: Vec::new(),
+                },
+            };
+            self.send_now(errand, "They are copied once there is a connection");
+        }
     }
 
-    /// Queues an errand that takes `selection` out of the list.
-    fn take_off_screen(&mut self, errand: Errand, selection: &Selection, said: &str) {
-        let count = selection.ids.len();
-        let (mailbox, ids) = (selection.mailbox.clone(), selection.ids.clone());
-        let effect = self.boxes.change(mailbox, ids, Change::Leave);
+    /// The `Message-ID`s of `selection`, from the list, else from the copy of its mailbox.
+    pub(super) fn message_ids_of(&self, selection: &Selection) -> Vec<String> {
+        let listed = self.list.envelopes_among(&self.rows_of(selection));
+        if listed.is_empty() {
+            return self.boxes.message_ids(&selection.mailbox, &selection.ids);
+        }
+        let ids = listed.into_iter();
+        ids.filter_map(|envelope| envelope.message_id).collect()
+    }
+
+    /// Hands over an errand undo can't take back, or says `waits` when there is no connection.
+    pub(super) fn send_now(&mut self, errand: Errand, waits: &str) {
+        self.add_errand(errand, None, Timestamp::now());
+        if self.connection != Connection::Up {
+            self.info(waits);
+        }
+        self.send_due();
+    }
+
+    /// Queues errands that take messages out of the list, undone together.
+    fn take_off_screen(&mut self, errands: Vec<Errand>, said: &str) {
         let due = Timestamp::now() + self.grace();
-        self.queue(errand, Some(effect), due);
+        let mut count = 0;
+        let mut steps = Vec::new();
+        for errand in errands {
+            let Some(Selection { mailbox, ids }) = errand.leaving().cloned() else {
+                continue;
+            };
+            count += ids.len();
+            let effect = self.boxes.change(mailbox, ids, Change::Leave);
+            steps.push(Undo::Errand(self.add_errand(errand, Some(effect), due)));
+        }
+        if steps.is_empty() {
+            return;
+        }
+        self.outbox.remember(Undo::Several(steps));
+        self.marking = Marking::ByHand;
         self.info(format!(
             "{said} {count} message{} · u to undo",
             plural(count)
@@ -305,10 +373,19 @@ impl App {
             Undo::Flag(update) => self.reverse_flag(update),
             Undo::Snooze(before) => self.reverse_snooze(before),
             Undo::Errand(id) => self.undo_errand(id),
-            Undo::Several(steps) => steps
-                .into_iter()
-                .rev()
-                .for_each(|step| self.take_back(step)),
+            Undo::Several(steps) => self.take_back_all(steps),
+        }
+    }
+
+    /// Takes back steps done as one, saying how many messages that put back in all.
+    fn take_back_all(&mut self, steps: Vec<Undo>) {
+        let count: usize = steps.iter().map(|step| self.outbox.still_here(step)).sum();
+        let several = steps.len() > 1;
+        for step in steps.into_iter().rev() {
+            self.take_back(step);
+        }
+        if several && count > 0 {
+            self.info(format!("Put back {count} message{}", plural(count)));
         }
     }
 
@@ -342,14 +419,14 @@ impl App {
             }
             Errand::Move { transfer, .. } => self.put_back(&transfer.from),
             Errand::Delete { selection, .. } => self.put_back(&selection),
-            Errand::Flag { .. } => self.show_list(),
+            Errand::Flag { .. } | Errand::Copy { .. } | Errand::Save(_) => self.show_list(),
         }
     }
 
     /// Shows messages again that a forgotten errand had taken out of the list.
     fn put_back(&mut self, selection: &Selection) {
         self.show_list();
-        if let Some(first) = selection.ids.first() {
+        if let Some(first) = self.rows_of(selection).first() {
             self.list.select(first);
         }
         self.open_current();
@@ -389,7 +466,9 @@ impl App {
         let lost = "Too late to undo: the messages can't be found again";
         let (done, message_ids) = match errand {
             Errand::Send(_) => return Err("Already sent"),
-            Errand::Flag { .. } => return Err("Nothing to undo"),
+            Errand::Flag { .. } | Errand::Copy { .. } | Errand::Save(_) => {
+                return Err("Nothing to undo");
+            }
             Errand::Move {
                 transfer,
                 message_ids,
@@ -452,14 +531,6 @@ fn unmark(marks: &[Mark]) -> Vec<Mark> {
         .filter(|(_, change)| *change == FlagChange::Add);
     set.map(|&(keyword, _)| (keyword, FlagChange::Remove))
         .collect()
-}
-
-/// The `Message-ID`s of `envelopes`, leaving out those without one.
-fn message_ids(envelopes: &[Envelope]) -> Vec<String> {
-    let ids = envelopes
-        .iter()
-        .filter_map(|envelope| envelope.message_id.clone());
-    ids.collect()
 }
 
 #[cfg(test)]

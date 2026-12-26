@@ -111,8 +111,14 @@ pub enum ListingPurpose {
     /// List a whole mailbox, page by page.
     Pass,
 
+    /// See what is newest in a mailbox nobody has opened, to fetch it ahead.
+    Stock,
+
     /// Show what a search found.
     Search,
+
+    /// Show what a search of every mailbox found in one of them.
+    Scan,
 }
 
 impl ListingPurpose {
@@ -120,7 +126,7 @@ impl ListingPurpose {
     fn lane(self) -> Lane {
         match self {
             Self::Open | Self::Search => Lane::Read,
-            Self::Check | Self::Pass => Lane::Background,
+            Self::Check | Self::Pass | Self::Stock | Self::Scan => Lane::Background,
         }
     }
 }
@@ -293,8 +299,33 @@ pub fn finish(client: &mut MailClient, errand: Errand) -> Result<()> {
         } => on_found(client, update.selection, &message_ids, |client, found| {
             client.set_flag(found, update.keyword, update.change)
         }),
-        Errand::Send(draft) => all_done(&client.submit(&draft, Submit::SaveDraft)?),
+        Errand::Copy {
+            transfer,
+            message_ids,
+        } => message_ids
+            .iter()
+            .try_for_each(|message_id| copy_missing(client, &transfer, message_id)),
+        // A draft saved twice is a nuisance; one never saved is lost.
+        Errand::Send(draft) | Errand::Save(draft) => {
+            all_done(&client.submit(&draft, Submit::SaveDraft)?)
+        }
     }
+}
+
+/// Copies the message with `message_id`, unless where it goes has it already.
+fn copy_missing(client: &mut MailClient, transfer: &Transfer, message_id: &String) -> Result<()> {
+    let Transfer { from, to, .. } = transfer;
+    let wanted = std::slice::from_ref(message_id);
+    if !client.find_messages(to, wanted, &from.ids)?.is_empty() {
+        return Ok(());
+    }
+    on_found(client, from.clone(), wanted, |client, found| {
+        client.copy_messages(&Transfer {
+            from: found.clone(),
+            to: to.clone(),
+            marks: Vec::new(),
+        })
+    })
 }
 
 /// Runs `command` on those of `selection` its mailbox still holds, by `Message-ID`.

@@ -23,19 +23,28 @@ backend and nitidus still never talks to a server itself.
   it. A refused change then disappears by itself, and a listing asked for before the change cannot
   bring an archived message back.
 - Messages are kept by `Message-ID`, because ids change when a message moves.
+- The newest of each mailbox (`sync.keep`) are read ahead, one at a time and only while nothing else
+  is on its way. Junk, trash, and messages over 5 MB are left out.
+- What kept messages say is indexed by SQLite (FTS5), so a search finds words in them at once and
+  offline. The backend still answers for the messages that aren't kept.
+- A search of every mailbox (`in:all`) is the same search over every copy. Himalaya searches one
+  mailbox per command, so the backend is asked about each in turn. A message in several mailboxes is
+  listed once, under the first.
 
 ## The journal
 
-Moves, deletes, flags and sends are written down before the screen changes. All but flags then wait
-a few seconds so undo costs nothing. A run that ends early leaves its entries, and the next one
-finishes them:
+Moves, deletes, flags, copies, sends and saved drafts are written down before the screen changes.
+Moves, deletes and sends then wait a few seconds so undo costs nothing. A run that ends early leaves
+its entries, and the next one finishes them:
 
 - Moves, deletes and flags find their messages again by `Message-ID`. An old id must never pick out
   another message. JMAP servers may refuse that search, but a JMAP id stays with its message, so
   there the old ids are looked up and count only with the right `Message-ID` and mailbox.
+- A copy that may have been made is looked for where it was going before it is made again.
 - A draft that never went out is queued again, with the usual time to take it back.
 - A draft that was handed over but not confirmed may have been sent, so it is saved to Drafts and
-  never sent again. A duplicate is worse than a question.
+  never sent again. A duplicate is worse than a question. One being saved may be saved twice: a
+  duplicate draft is a nuisance, a lost one is lost.
 
 Each run holds a lock on a file of its own, so two running at once never finish each other's
 entries. Entries no run holds are also finished for the accounts that aren't open, and by

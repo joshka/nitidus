@@ -62,6 +62,9 @@ pub struct Row<'a> {
 
     /// What it stands for, when it is a folded bundle.
     pub bundle: Option<Summary>,
+
+    /// The mailbox it is in, when the list is drawn from several.
+    pub place: Option<&'a str>,
 }
 
 impl Row<'_> {
@@ -240,6 +243,7 @@ impl Row<'_> {
 
     /// The subject, its pull request or issue number kept whole at the right edge.
     fn render_subject(&self, area: Rect, buf: &mut Buffer) {
+        let area = self.render_place(area, buf);
         if let Some(bundle) = self.bundle.as_ref().filter(|b| !b.subjects.is_empty()) {
             self.render_bundled(&bundle.subjects, area, buf);
             return;
@@ -260,6 +264,19 @@ impl Row<'_> {
                 .areas(area);
         Line::from(subject.spans(self.subject_style())).render(text, buf);
         Line::styled(number.to_owned(), Style::new().fg(theme().unread)).render(right, buf);
+    }
+
+    /// The mailbox the message is in, when the list is drawn from several, answering what is left.
+    fn render_place(&self, area: Rect, buf: &mut Buffer) -> Rect {
+        let Some(place) = self.place else {
+            return area;
+        };
+        let place = Line::styled(format!("{place}  "), Style::new().fg(theme().dim));
+        let width = cells(place.width()).min(area.width / 2);
+        let [name, rest] =
+            Layout::horizontal([Constraint::Length(width), Constraint::Fill(1)]).areas(area);
+        place.render(name, buf);
+        rest
     }
 
     /// The subjects of a bundle one after another, each tidied.

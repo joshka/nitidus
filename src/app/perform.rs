@@ -28,6 +28,7 @@ impl App {
             General::Help => self.overlay = Some(Overlay::Help),
             General::Refresh => self.refresh(),
             General::Search => self.prompt_search(),
+            General::SearchEverywhere => self.prompt_search_everywhere(),
             General::Accounts => self.request("Listing accounts", Request::Accounts),
             General::ToggleThreads => self.toggle_threads(),
             General::ToggleCompact => self.toggle_compact(),

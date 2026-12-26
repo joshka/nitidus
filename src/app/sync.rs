@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use super::triage::plural;
 use super::{App, Awaiting};
-use crate::mail::{Envelope, EnvelopePage, Mailbox, PageQuery, Role};
+use crate::mail::{Envelope, EnvelopePage, Mailbox, PageQuery, Role, Selection};
 use crate::model::{Extent, Query};
 use crate::ui::envelope_list::{Keep, Loading};
 use crate::worker::{Lane, Listing, ListingPurpose, Request, Ticket};
@@ -72,6 +72,10 @@ impl App {
 
     /// Asks the backend to search the open mailbox, when envelopes alone can't answer.
     pub(super) fn search_backend(&mut self) {
+        if let Some(query) = self.search.clone().filter(Query::is_everywhere) {
+            self.search_everywhere(&query);
+            return;
+        }
         let mailbox = self.mailbox();
         let complete = self.boxes.is_complete(&mailbox);
         let beyond = self
@@ -79,7 +83,7 @@ impl App {
             .as_ref()
             .filter(|query| !query.is_ours() && (!query.is_local() || !complete));
         if let Some(query) = beyond {
-            let query = PageQuery::first(mailbox, Some(query.text().to_owned()));
+            let query = PageQuery::first(mailbox, Some(query.asked().to_owned()));
             self.list.loading = Loading::More;
             self.ask_for(query, ListingPurpose::Search);
         }
@@ -87,19 +91,30 @@ impl App {
 
     /// Lists the next page of what the backend found, when the selection nears the end.
     pub(super) fn find_more_if_near_end(&mut self) {
-        let idle = self.list.loading == Loading::Idle && self.list.near_end();
-        let Some(page) = self.found_next.filter(|_| idle && self.boxes.shows_found()) else {
+        if self.list.near_end() {
+            self.find_more();
+        }
+    }
+
+    /// Lists the next page of what the backend found, unless one is on its way.
+    pub(super) fn find_more(&mut self) {
+        if self.is_everywhere() {
+            self.scan_the_rest();
+            return;
+        }
+        let idle = self.list.loading == Loading::Idle && self.boxes.shows_found();
+        let Some(page) = self.found_next.filter(|_| idle) else {
             return;
         };
-        let search = self.search.as_ref().map(|query| query.text().to_owned());
+        let search = self.search.as_ref().map(|query| query.asked().to_owned());
         self.list.loading = Loading::More;
         let query = PageQuery::first(self.mailbox(), search).at_page(page);
         self.ask_for(query, ListingPurpose::Search);
     }
 
     /// Sends a listing, remembered so a failure can be put right.
-    fn ask_for(&mut self, query: PageQuery, purpose: ListingPurpose) {
-        let doing = if purpose == ListingPurpose::Search {
+    pub(super) fn ask_for(&mut self, query: PageQuery, purpose: ListingPurpose) {
+        let doing = if matches!(purpose, ListingPurpose::Search | ListingPurpose::Scan) {
             "Searching"
         } else {
             "Loading messages"
@@ -115,6 +130,8 @@ impl App {
             ListingPurpose::Open | ListingPurpose::Check => self.first_page(asked, listing, page),
             ListingPurpose::Pass => self.pass_page(asked, listing, page),
             ListingPurpose::Search => self.found_page(listing, page),
+            ListingPurpose::Scan => self.scanned(listing, page),
+            ListingPurpose::Stock => self.looked_at(asked, listing, page),
         }
     }
 
@@ -126,25 +143,41 @@ impl App {
             .boxes
             .first_page(mailbox, asked, page, self.settings.sync.limit);
         self.meet(mailbox, &news.arrived);
+        self.stock_arrivals(&news.arrived);
         if news.incomplete {
             self.list_all(mailbox.clone());
         }
         let untouched = std::mem::take(&mut self.untouched) && self.list.at_top();
-        if *mailbox == self.mailbox() {
+        if self.shows(mailbox) {
             self.show_list_keeping(if untouched { Keep::Top } else { Keep::Place });
         } else {
             self.recount();
         }
         let arrived = self.select_returned(mailbox, news.arrived);
         if known && self.is_inbox(mailbox) {
-            if !arrived.is_empty() && !untouched {
-                let count = arrived.len();
-                self.info(format!("{count} new message{}", plural(count)));
+            if !untouched {
+                self.count_arrivals(arrived.len());
             }
             self.announce(&arrived);
             self.file_arrivals(mailbox, &arrived);
         }
         self.gather_conversation();
+    }
+
+    /// Says how many new messages arrived, if any did.
+    fn count_arrivals(&mut self, count: usize) {
+        if count > 0 {
+            self.info(format!("{count} new message{}", plural(count)));
+        }
+    }
+
+    /// The newest messages of a mailbox to be read offline. What it lacks beyond them is listed
+    /// when the mailbox is opened.
+    fn looked_at(&mut self, asked: Ticket, listing: &Listing, page: EnvelopePage) {
+        let (mailbox, limit) = (&listing.query.mailbox, self.settings.sync.limit);
+        let news = self.boxes.first_page(mailbox, asked, page, limit);
+        self.meet(mailbox, &news.arrived);
+        self.take_up(mailbox);
     }
 
     /// Selects the first of `arrived` that an undo was bringing back, answering those that are
@@ -153,8 +186,13 @@ impl App {
         let (returned, new): (Vec<_>, Vec<_>) = arrived
             .into_iter()
             .partition(|envelope| self.outbox.came_back(envelope));
-        if let Some(envelope) = returned.first().filter(|_| *mailbox == self.mailbox()) {
-            self.list.select(&envelope.id);
+        let ids = returned.first().map(|envelope| envelope.id.clone());
+        let rows = self.rows_of(&Selection {
+            mailbox: mailbox.to_owned(),
+            ids: ids.into_iter().collect(),
+        });
+        if let Some(row) = rows.first() {
+            self.list.select(row);
             self.open_current();
         }
         new
@@ -174,8 +212,8 @@ impl App {
             let next = listing.query.at_page(listing.query.page + 1);
             self.ask_for(next, ListingPurpose::Pass);
         }
-        let local = self.search.as_ref().is_none_or(Query::is_local);
-        if local && self.boxes.is_complete(&self.mailbox()) {
+        let settled = |query: &Query| query.is_local() && !query.is_everywhere();
+        if self.search.as_ref().is_none_or(settled) && self.boxes.is_complete(&self.mailbox()) {
             self.boxes.close_search();
             self.found_next = None;
         }
@@ -186,7 +224,7 @@ impl App {
 
     /// Shows what the copy of `mailbox` now holds, in the list or only in the counts.
     fn take_up(&mut self, mailbox: &str) {
-        if mailbox == self.mailbox() {
+        if self.shows(mailbox) {
             self.show_list();
         } else {
             self.recount();
@@ -195,9 +233,9 @@ impl App {
 
     /// Search results, dropped when another search or mailbox was opened meanwhile.
     fn found_page(&mut self, listing: &Listing, page: EnvelopePage) {
-        let search = self.search.as_ref().map(|query| query.text().to_owned());
+        let search = self.search.as_ref().map(|query| query.asked().to_owned());
         let shown = PageQuery::first(self.mailbox(), search);
-        if !listing.query.same_listing(&shown) {
+        if !listing.query.same_listing(&shown) || self.is_everywhere() {
             return;
         }
         self.found_next = page.next_page.is_some().then_some(listing.query.page + 1);
@@ -215,7 +253,9 @@ impl App {
                 self.take_up(&listing.query.mailbox);
             }
             ListingPurpose::Open | ListingPurpose::Check => self.disconnected(),
-            ListingPurpose::Search => {}
+            ListingPurpose::Scan => self.scan_failed(listing),
+            ListingPurpose::Search => self.stop_marking(),
+            ListingPurpose::Stock => {}
         }
     }
 
@@ -236,20 +276,26 @@ impl App {
         let mailbox = self.mailbox();
         let current = self.list.current().filter(|_| matches!(keep, Keep::Place));
         let open = current.map(|envelope| envelope.id.as_str());
-        let envelopes = self.boxes.visible(&mailbox, self.search.as_ref(), open);
+        let envelopes = match self.search.as_ref().filter(|query| query.is_everywhere()) {
+            Some(query) => self.found_everywhere(query, open),
+            None => self.boxes.visible(&mailbox, self.search.as_ref(), open),
+        };
         let known = self.boxes.load(&mailbox);
         self.list.extent = self.extent(&mailbox);
         if known && self.list.loading == Loading::FirstPage {
             self.list.loading = Loading::Idle;
         }
         self.list.show(envelopes, keep);
+        self.keep_marking();
         self.recount();
         self.open_current();
     }
 
     /// Whether the list holds all it stands for.
     fn extent(&self, mailbox: &str) -> Extent {
-        let whole = if self.boxes.shows_found() {
+        let whole = if self.is_everywhere() {
+            !self.scan.is_part()
+        } else if self.boxes.shows_found() {
             self.found_next.is_none()
         } else {
             self.boxes.is_complete(mailbox)
@@ -303,6 +349,7 @@ impl App {
         self.show_mailboxes(mailboxes);
         self.count_mailboxes();
         self.gather_answers();
+        self.restock();
         self.take_on_left_over();
     }
 

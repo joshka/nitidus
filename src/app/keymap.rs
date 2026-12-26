@@ -100,6 +100,7 @@ const GLOBAL: &[Binding] = &[
     bind(&[ch('?')], Action::General(General::Help)),
     bind(&[ctrl('r')], Action::General(General::Refresh)),
     bind(&[ch('/')], Action::General(General::Search)),
+    bind(&[ch('\\')], Action::General(General::SearchEverywhere)),
     bind(&[ch('A')], Action::General(General::Accounts)),
     bind(&[ch('T')], Action::General(General::ToggleThreads)),
     bind(&[ch('C')], Action::General(General::ToggleCompact)),
@@ -189,6 +190,7 @@ const MESSAGE: &[Binding] = &[
     bind(&[ch('y')], Action::Triage(Triage::CopyTo)),
     bind(&[ch('r')], Action::Compose(ComposeAction::Reply)),
     bind(&[ch('R')], Action::Compose(ComposeAction::ReplyAll)),
+    bind(&[ch('Q')], Action::Compose(ComposeAction::QuickReply)),
     bind(&[ch('F')], Action::Compose(ComposeAction::Forward)),
     bind(&[ch('e')], Action::Compose(ComposeAction::EditDraft)),
     bind(&[ch('o')], Action::Read(ReadAction::OpenAttachments)),
@@ -518,6 +520,11 @@ const HELP: &[(&str, &[HelpLine])] = &[
             ),
             (
                 Context::List,
+                &[Action::Compose(ComposeAction::QuickReply)],
+                "quick reply",
+            ),
+            (
+                Context::List,
                 &[Action::Compose(ComposeAction::Forward)],
                 "forward",
             ),
@@ -602,6 +609,11 @@ const HELP: &[(&str, &[HelpLine])] = &[
             (Context::List, &[Action::General(General::Search)], "search"),
             (
                 Context::List,
+                &[Action::General(General::SearchEverywhere)],
+                "search every mailbox",
+            ),
+            (
+                Context::List,
                 &[Action::General(General::SaveView)],
                 "save search as a view",
             ),
@@ -633,6 +645,7 @@ const HELP: &[(&str, &[HelpLine])] = &[
 const COMMANDS: &[(Action, &str)] = &[
     (Action::Compose(ComposeAction::New), "Compose a message"),
     (Action::Compose(ComposeAction::Reply), "Reply to the sender"),
+    (Action::Compose(ComposeAction::QuickReply), "Quick reply"),
     (
         Action::Compose(ComposeAction::ReplyAll),
         "Reply to everyone",
@@ -721,6 +734,10 @@ const COMMANDS: &[(Action, &str)] = &[
     (
         Action::General(General::ToggleFocus),
         "One message at a time",
+    ),
+    (
+        Action::General(General::SearchEverywhere),
+        "Search every mailbox",
     ),
     (
         Action::General(General::SaveView),

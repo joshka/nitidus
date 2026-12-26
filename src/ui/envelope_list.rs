@@ -8,7 +8,7 @@ mod similar;
 mod threads;
 mod view;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use itertools::Itertools as _;
 
@@ -66,6 +66,9 @@ pub struct EnvelopeList {
 
     /// Whether every message of the mailbox or search is listed.
     pub extent: Extent,
+
+    /// What to call each mailbox, by id, on rows drawn from several.
+    pub places: HashMap<String, String>,
 }
 
 /// Where the selection goes when the list is shown anew.
@@ -305,12 +308,14 @@ impl EnvelopeList {
         if self.marked.len() == self.envelopes.len() {
             self.marked.clear();
         } else {
-            self.marked = self
-                .envelopes
-                .iter()
-                .map(|envelope| envelope.id.clone())
-                .collect();
+            self.mark_all();
         }
+    }
+
+    /// Marks every envelope.
+    pub fn mark_all(&mut self) {
+        let ids = self.envelopes.iter().map(|envelope| envelope.id.clone());
+        self.marked = ids.collect();
     }
 
     /// Marks every envelope among `ids`.

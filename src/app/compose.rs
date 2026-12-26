@@ -18,11 +18,11 @@ use crate::mail::{
     ComposeKind, Draft, FlagChange, Keyword, MessageRef, Receipt, ReplyScope, Role, Submit,
 };
 use crate::model::Change;
-use crate::store::KeptDraft;
+use crate::store::{Errand, KeptDraft};
 use crate::ui::composer::Composer;
 use crate::ui::movement::{Movement, Navigate};
 use crate::ui::overlay::{Confirm, Outcome, Picker, Prompt};
-use crate::worker::{Opening, Request};
+use crate::worker::{Opening, Request, Ticket};
 use crate::{system, terminal};
 
 /// The least time an editor someone types in stays open.
@@ -91,6 +91,7 @@ impl App {
     pub(super) fn compose(&mut self, action: ComposeAction) {
         let kind = match action {
             ComposeAction::Scheduled => return self.pick_scheduled(),
+            ComposeAction::QuickReply => return self.quick_reply(),
             ComposeAction::New => Some(ComposeKind::New),
             ComposeAction::Reply => self.reply_kind(ReplyScope::Sender),
             ComposeAction::ReplyAll => self.reply_kind(ReplyScope::All),
@@ -101,20 +102,23 @@ impl App {
                 .map(ComposeKind::Draft),
         };
         if let Some(kind) = kind {
-            self.start_draft(kind);
+            let _untracked = self.ask_for_draft(kind);
         }
     }
 
-    /// Asks for the template of a draft of `kind`.
-    fn start_draft(&mut self, kind: ComposeKind) {
+    /// Asks for the template of a draft of `kind`, answering the ticket it comes with.
+    pub(super) fn ask_for_draft(&mut self, kind: ComposeKind) -> Ticket {
         let answered = self.list.current().filter(|_| kind.source().is_some());
         let source = answered.cloned();
         let opening = Opening {
             kind,
-            source: source.and_then(|envelope| self.boxes.message(&envelope)),
+            source: source.and_then(|mut envelope| {
+                envelope.id = self.place_of(&envelope.id).id;
+                self.boxes.message(&envelope)
+            }),
             offline: self.connection == Connection::Down,
         };
-        self.request("Preparing message", Request::Template(Box::new(opening)));
+        self.track("Preparing message", Request::Template(Box::new(opening)))
     }
 
     /// A reply to the selected message.
@@ -270,16 +274,19 @@ impl App {
 
     /// Saves the draft to the drafts mailbox.
     fn save_draft(&mut self) {
-        let Some(composer) = self.drafting.composer() else {
+        if self.drafting.unparsed.is_some() {
+            self.error("Fix the draft first (e to edit)");
+            return;
+        }
+        let Some(composer) = self.drafting.composer.take() else {
             return;
         };
-        let draft = Box::new(composer.draft.clone());
-        let ticket = self.track("Saving draft", Request::Submit(draft, Submit::SaveDraft));
-        self.awaiting.insert(ticket, Awaiting::Draft);
+        let errand = Errand::Save(Box::new(composer.draft));
+        self.send_now(errand, "It goes to Drafts once there is a connection");
+        self.keep_draft();
     }
 
-    /// A draft went out or was saved: close it if it is still open, mark a replied message
-    /// answered, and say so.
+    /// A draft went out or was saved: mark a replied message answered, and say so.
     pub(super) fn submitted(
         &mut self,
         settles: Option<&Awaiting>,
@@ -291,9 +298,6 @@ impl App {
             if let Some(source) = sent.as_ref().and_then(|draft| replied(&draft.kind)) {
                 self.answered(source);
             }
-        } else if let Some(Awaiting::Draft) = settles {
-            self.drafting.composer = None;
-            self.keep_draft();
         }
         let said = match (submit, receipt.queued) {
             (Submit::Send, false) => "Message sent",

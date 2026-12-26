@@ -7,6 +7,8 @@ use ratatui::widgets::Widget;
 use super::layout::{Banding, Density, ListLayout, Paging};
 use super::row::{Row, RowState, Shape};
 use super::{EnvelopeList, Extent, Loading};
+use crate::mail::Envelope;
+use crate::model::row_parts;
 use crate::ui::dates::Section;
 use crate::ui::layout::{Emphasis, Placeholder, below, cells, line};
 use crate::ui::theme;
@@ -207,10 +209,17 @@ impl EnvelopeList {
                     envelope,
                     state: self.row_state(index),
                     bundle: self.bundles.summary(envelope),
+                    place: self.place(envelope),
                 }
                 .render(area, buf);
             }
         }
+    }
+
+    /// The name of the mailbox `envelope` is in, on a row drawn from several.
+    fn place(&self, envelope: &Envelope) -> Option<&str> {
+        let (mailbox, _) = row_parts(&envelope.id)?;
+        self.places.get(mailbox).map(String::as_str)
     }
 
     /// How the row at `index` is shown.

@@ -149,9 +149,9 @@ impl Sidebar {
     }
 
     /// Takes how many messages each view matches, in order.
-    pub fn set_view_counts(&mut self, counts: &[usize]) {
+    pub fn set_view_counts(&mut self, counts: &[Option<usize>]) {
         for (view, &count) in self.views.iter_mut().zip(counts) {
-            view.count = Some(count);
+            view.count = count;
         }
     }
 

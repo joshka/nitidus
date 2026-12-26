@@ -3,12 +3,13 @@
 //! This is where a listing from the backend, a change made on screen and the database meet. The
 //! screen never keeps envelopes of its own; it shows what [`Boxes::visible`] answers.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use jiff::Timestamp;
 
-use super::{Change, EffectId, Effects, Extent, Mirror, Pass, Query};
+use super::{Change, EffectId, Effects, Extent, Mirror, Pass, Query, row_id};
 use crate::mail::{Envelope, EnvelopePage, HIDDEN, Keyword, Message, RETURNED, Receipt};
 use crate::store::Store;
 use crate::worker::Ticket;
@@ -29,6 +30,9 @@ pub struct Boxes {
 
     /// What the backend found for the open search, when envelopes alone can't answer it.
     found: Option<Vec<Envelope>>,
+
+    /// What the backend found in each mailbox for a search of them all.
+    found_in: HashMap<String, Vec<Envelope>>,
 
     /// When hidden messages come back, by `Message-ID`, those that did included.
     snoozes: HashMap<String, Timestamp>,
@@ -65,6 +69,7 @@ impl Boxes {
             effects: Effects::default(),
             passes: HashMap::new(),
             found: None,
+            found_in: HashMap::new(),
             trouble: None,
         };
         boxes.snoozes = boxes.settle(snoozes).unwrap_or_default();
@@ -173,12 +178,13 @@ impl Boxes {
     }
 
     /// How many messages of `mailbox` each of `queries` matches, `None` when it was never listed.
-    pub fn counts(&self, mailbox: &str, queries: &[&Query]) -> Option<Vec<usize>> {
+    /// One for every mailbox isn't counted.
+    pub fn counts(&self, mailbox: &str, queries: &[&Query]) -> Option<Vec<Option<usize>>> {
         self.mirrors.get(mailbox)?;
         let envelopes = self.as_seen(mailbox);
         let count = |query: &&Query| {
             let matches = envelopes.iter().filter(|envelope| query.matches(envelope));
-            matches.count()
+            (!query.is_everywhere()).then(|| matches.count())
         };
         Some(queries.iter().map(count).collect())
     }
@@ -218,6 +224,13 @@ impl Boxes {
         let mut messages: Vec<(String, Envelope)> = found.into_values().map(owned).collect();
         messages.sort_by_key(|(_, envelope)| envelope.date);
         messages
+    }
+
+    /// The first `count` messages of the copy of `mailbox`.
+    pub fn newest(&self, mailbox: &str, count: usize) -> &[Envelope] {
+        let envelopes = self.mirrors.get(mailbox).map(Mirror::envelopes);
+        let envelopes = envelopes.unwrap_or_default();
+        &envelopes[..count.min(envelopes.len())]
     }
 
     /// Every envelope of every copy at hand, with its mailbox.
@@ -329,9 +342,50 @@ impl Boxes {
         found.extend(page);
     }
 
+    /// Shows page `number` of what the backend found in `mailbox` for a search of them all.
+    pub fn show_found_in(&mut self, mailbox: &str, number: usize, page: Vec<Envelope>) {
+        let found = self.found_in.entry(mailbox.to_owned()).or_default();
+        if number == 1 {
+            found.clear();
+        }
+        found.extend(page);
+    }
+
+    /// Everything `query` finds in `mailboxes`, newest first, under row ids. A message in several
+    /// of them is shown in the first. The row `open` stays even once it no longer matches.
+    pub fn everywhere(
+        &self,
+        mailboxes: &[String],
+        query: &Query,
+        open: Option<&str>,
+    ) -> Vec<Envelope> {
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut rows = Vec::new();
+        for mailbox in mailboxes {
+            let mut found = self.found_in.get(mailbox).cloned().unwrap_or_default();
+            self.effects.show(mailbox, &mut found);
+            self.lay_snoozes(&mut found);
+            let kept = self.as_seen(mailbox).into_iter().filter(|envelope| {
+                let stays = open == Some(row_id(mailbox, &envelope.id).as_str());
+                query.matches(envelope) || (stays && !envelope.has_flag(HIDDEN))
+            });
+            for mut envelope in kept.chain(found) {
+                let row = row_id(mailbox, &envelope.id);
+                let known = envelope.message_id.clone().unwrap_or_else(|| row.clone());
+                if seen.insert(known) {
+                    envelope.id = row;
+                    rows.push(envelope);
+                }
+            }
+        }
+        rows.sort_by_key(|envelope| Reverse(envelope.date));
+        rows
+    }
+
     /// Forgets what a search found.
     pub fn close_search(&mut self) {
         self.found = None;
+        self.found_in.clear();
     }
 
     /// Whether the backend's results are shown.

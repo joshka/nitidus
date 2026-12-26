@@ -4,7 +4,7 @@ use itertools::Itertools as _;
 
 use super::triage::plural;
 use super::{App, Awaiting};
-use crate::mail::{DeleteAction, Message, MessageRef, Receipt};
+use crate::mail::{DeleteAction, Draft, Message, MessageRef, Receipt};
 use crate::worker::{BringBack, Failure, ListingPurpose, Reach, Response, Ticket, Write};
 
 impl Awaiting {
@@ -16,7 +16,7 @@ impl Awaiting {
                 listing.purpose,
                 ListingPurpose::Check | ListingPurpose::Pass
             ),
-            Self::Errand(_) | Self::BringBack(_) | Self::Draft | Self::Read(_) => false,
+            Self::Errand(_) | Self::BringBack(_) | Self::QuickReply | Self::Read(_) => false,
         }
     }
 }
@@ -42,12 +42,21 @@ impl App {
             Response::Finished => self.finished(settles.as_ref()),
             Response::MailboxesChanged(said) => self.mailboxes_changed(said),
             Response::Cleared(cleared) => self.others_cleared(&cleared),
-            Response::Template(draft) => self.draft_ready(*draft),
+            Response::Template(draft) => self.template_arrived(settles.as_ref(), *draft),
             Response::Submitted(submit, receipt) => {
                 self.submitted(settles.as_ref(), submit, &receipt);
             }
             Response::Downloaded(paths, then) => self.downloaded(paths, then),
             Response::Failed(failure) => self.failed(settles, &failure),
+        }
+    }
+
+    /// A draft's template arrived, for a reply box or to be written in the editor.
+    fn template_arrived(&mut self, settles: Option<&Awaiting>, draft: Draft) {
+        if let Some(Awaiting::QuickReply) = settles {
+            self.reply_ready(draft);
+        } else {
+            self.draft_ready(draft);
         }
     }
 
@@ -74,7 +83,8 @@ impl App {
     /// A write finished. A move or delete was announced when it left the screen, so it is only
     /// mentioned again when there is something to add.
     fn wrote(&mut self, settles: Option<&Awaiting>, write: &Write, receipt: &Receipt) {
-        let announced = matches!(settles, Some(Awaiting::Errand(_)));
+        let copied = matches!(write, Write::Copy { .. });
+        let announced = matches!(settles, Some(Awaiting::Errand(_))) && !copied;
         if let Some(&Awaiting::Errand(id)) = settles {
             self.errand_done(id, receipt);
         }
@@ -88,9 +98,6 @@ impl App {
         }
         if !all_went {
             self.show_list();
-        }
-        if let Write::Copy { to, .. } = write {
-            self.check_mailbox(to.clone());
         }
     }
 
@@ -184,7 +191,8 @@ impl App {
         match settles {
             Awaiting::Errand(id) => self.errand_failed(id, reach),
             Awaiting::BringBack(back) if reach != Reach::Refused => self.bring_back_later(back),
-            Awaiting::BringBack(_) | Awaiting::Draft => {}
+            Awaiting::BringBack(_) => {}
+            Awaiting::QuickReply => self.reply_failed(),
             Awaiting::Read(asked) => self.read_failed(&asked),
             Awaiting::Ahead(asked) => self.fetched_ahead(&asked, None),
             Awaiting::Listing(listing) => self.listing_failed(&listing),

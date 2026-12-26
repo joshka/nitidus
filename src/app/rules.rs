@@ -160,12 +160,19 @@ impl App {
 
     /// Asks before running every rule on the open mailbox, saying how many messages they match.
     pub(super) fn confirm_rules(&mut self) {
+        if self.is_everywhere() {
+            self.error("Rules run on one mailbox; open it first");
+            return;
+        }
         let rules = self.settings.rules.clone();
         self.confirm_run(rules, "the rules");
     }
 
     /// Asks before running `rules`, called `name`, on the open mailbox.
     fn confirm_run(&mut self, rules: Vec<Rule>, name: &str) {
+        if self.is_everywhere() {
+            return;
+        }
         let listed = self.boxes.visible(&self.mailbox(), None, None);
         let matching = listed
             .iter()

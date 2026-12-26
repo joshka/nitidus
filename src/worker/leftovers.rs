@@ -85,9 +85,11 @@ fn clear_entry(client: &mut MailClient, store: &Store, entry: Entry) -> Result<O
     match entry.errand {
         Errand::Send(draft) if entry.sent => save_unsure(client, store, entry.id, draft),
         Errand::Send(draft) => send(client, store, entry.id, draft),
-        errand @ (Errand::Move { .. } | Errand::Delete { .. } | Errand::Flag { .. }) => {
-            redo(client, store, entry.id, errand)
-        }
+        errand @ (Errand::Move { .. }
+        | Errand::Copy { .. }
+        | Errand::Delete { .. }
+        | Errand::Flag { .. }
+        | Errand::Save(_)) => redo(client, store, entry.id, errand),
     }
 }
 

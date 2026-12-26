@@ -11,6 +11,7 @@ mod compose;
 mod connection;
 mod copying;
 mod elsewhere;
+mod everywhere;
 mod go;
 mod keymap;
 mod mailboxes;
@@ -21,12 +22,14 @@ mod opening;
 mod outbox;
 mod overlay;
 mod perform;
+mod quick_reply;
 mod reading;
 mod recipients;
 mod reload;
 mod responses;
 mod rules;
 mod snooze;
+mod stock;
 mod sync;
 mod triage;
 mod view;
@@ -43,13 +46,15 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, Ke
 use self::arrivals::Attention;
 use self::compose::Drafting;
 use self::connection::Connection;
+use self::everywhere::{Marking, Scan};
 pub use self::keymap::customize as use_keys;
 use self::mouse::Panes;
-use self::navigation::{Focus, Shown};
+use self::navigation::{Focus, Shown, Typed};
 use self::notice::Notice;
 use self::opening::Opening;
 use self::outbox::Outbox;
 use self::overlay::Overlay;
+use self::stock::Stock;
 use crate::mail::MessageRef;
 use crate::model::{Boxes, Query};
 use crate::settings::{ReaderPlace, Settings, Watch};
@@ -88,6 +93,9 @@ pub struct App {
 
     /// Where opening the selected message has got.
     opening: Opening,
+
+    /// What is still to be fetched for reading offline.
+    stock: Stock,
 
     /// What the answers to some requests settle, by ticket.
     awaiting: HashMap<Ticket, Awaiting>,
@@ -137,6 +145,15 @@ pub struct App {
     /// The active search of the open mailbox.
     search: Option<Query>,
 
+    /// What a search of every mailbox still asks for.
+    scan: Scan,
+
+    /// Whether the search shown was entered, or is still being typed.
+    typed: Typed,
+
+    /// Whether what a search still finds is marked as it arrives.
+    marking: Marking,
+
     /// The next page of what the backend found for the search, if there is more.
     found_next: Option<usize>,
 
@@ -182,8 +199,8 @@ enum Awaiting {
     /// Messages an undo is moving back.
     BringBack(BringBack),
 
-    /// The draft under review, saved.
-    Draft,
+    /// The draft of a reply typed under its message.
+    QuickReply,
 
     /// A message to show.
     Read(MessageRef),
@@ -221,6 +238,7 @@ impl App {
             boxes,
             outbox: Outbox::default(),
             opening: Opening::default(),
+            stock: Stock::default(),
             awaiting: HashMap::new(),
             latest: Ticket::default(),
             worker: Worker::spawn(account),
@@ -240,6 +258,9 @@ impl App {
             pending: Vec::new(),
             notice: trouble.map(Notice::error),
             search: None,
+            scan: Scan::default(),
+            typed: Typed::Entered,
+            marking: Marking::ByHand,
             found_next: None,
             opened: None,
             untouched: true,
@@ -388,6 +409,7 @@ impl App {
         self.clear_others_when_due();
         self.mark_seen_when_due();
         self.check_when_due();
+        self.stock_when_idle();
         self.reload_when_changed();
         self.show_woken();
         self.boxes
