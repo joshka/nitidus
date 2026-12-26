@@ -212,15 +212,23 @@ pub enum Keyword {
 
     /// The message has been replied to.
     Answered,
+
+    /// Someone said the message is spam, which servers learn from.
+    Junk,
+
+    /// Someone said the message isn't spam.
+    NotJunk,
 }
 
 impl Keyword {
-    /// The name Himalaya prints and takes (`flag add -f seen`).
+    /// The name Himalaya prints, and takes (`flag add -f seen`) for all but [`Self::NotJunk`].
     pub fn name(self) -> &'static str {
         match self {
             Self::Seen => "seen",
             Self::Flagged => "flagged",
             Self::Answered => "answered",
+            Self::Junk => "junk",
+            Self::NotJunk => "not-junk",
         }
     }
 }

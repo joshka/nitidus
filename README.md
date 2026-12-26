@@ -49,11 +49,12 @@ nitidus demo             # a fake Maildir account, no login needed
   out when the connection returns.
 - Notifications folded: conversations and runs of automated mail share a row (`b`), and subjects
   from GitHub and CI are tidied into a repository, a result and a number (`t`).
-- Reading: plain text and HTML, quoted text set off, the whole conversation with your replies from
-  Sent (`E`), find in a message (`ctrl-f`), attachments to open or save, a link picker, and the code
-  or page a message is about on one key (`.`).
-- Triage: read, flag, archive, delete (to the trash; asks first inside it), move or copy through a
-  mailbox picker, all on one message, on marked ones, or on every message like this one (`*`).
+- Reading: plain text and HTML with its headings, lists, bold and links, quoted text set off, the
+  whole conversation with your replies from Sent (`E`), find in a message (`ctrl-f`), attachments to
+  open or save, a link picker, and the code or page a message is about on one key (`.`).
+- Triage: read, flag, archive, delete (to the trash; asks first inside it), report spam or take the
+  report back (`!`), move or copy through a mailbox picker, all on one message, on marked ones, or
+  on every message like this one (`*`).
 - Undo: a move, delete or send waits five seconds before it goes out, and `u` brings messages back
   even after that. What had not gone out when nitidus stopped is finished by the next run.
 - Later: hide a message until this evening, Monday or any time you type (`w`). Only nitidus knows
@@ -74,8 +75,9 @@ nitidus demo             # a fake Maildir account, no login needed
 | `g` then a key                    | go to a mailbox or view; `gg` is the top                                |
 | `:`                               | find any command by name                                                |
 | `enter`, `esc`                    | open, back / clear marks / clear search                                 |
-| `s` `f`                           | toggle read / flag                                                      |
+| `s` `f`, `I` `N`                  | toggle read / flag, mark read / unread                                  |
 | `a` `d` `m` `y`                   | archive, delete, move to…, copy to…                                     |
+| `!`                               | report spam; in the spam mailbox, not spam                              |
 | `u`                               | undo                                                                    |
 | `w`                               | hide until later                                                        |
 | `M` `X`                           | make a rule from this message, run the rules here                       |
@@ -83,14 +85,22 @@ nitidus demo             # a fake Maildir account, no login needed
 | `c`, `r` `R`, `F`, `e`            | compose, reply / reply all, forward, edit a draft                       |
 | `O`                               | drafts waiting to be sent                                               |
 | `E`, `ctrl-f`                     | the whole conversation, find in the message                             |
+| `J` `K`, `ctrl-d` `ctrl-u`        | scroll the message from the list, by lines or pages                     |
 | `.`, `U`                          | copy the code or open the page a message is about, unsubscribe          |
+| `Y`, then `t` `s` `f` `l` `i`     | copy the text, subject, sender, a link or the message id                |
 | `o` `S`                           | open / save attachments                                                 |
 | `L` `1`–`9` `B` `H`               | links, open one by number, open HTML in a browser, message source       |
 | `/`, `v`                          | search (`from:ada is:unread has:attachment date:2d`), keep it as a view |
 | `ctrl-r`, `T`, `C`, `b` `z`, `t`  | refresh, threads, compact, bundles, unfold one, tidy subjects           |
-| `W`, `i`                          | reader below or beside, one message at a time                           |
+| `W`, `Z`, `i`                     | reader below or beside, one pane alone, one message at a time           |
 | `n` `R` `D` (mailbox pane)        | new, rename, delete mailbox                                             |
 | `A`, `?`, `q`                     | switch account, help, quit                                              |
+
+With `key-style = "fastmail"` in the settings, keys that mean something in Fastmail's web app do the
+same here: `y` archives, `d` or `#` deletes, `m` or `v` moves, `s` flags, `b` hides until later, `I`
+and `U` mark read and unread, `a` replies to all, `f` forwards, `z` undoes, `u` refreshes or leaves
+the message, `o` opens, and `j` and `k` in a message go to the next and previous one. The rest stay
+as above, and a command whose key was taken has another; `?` shows them all.
 
 The composer opens your `$VISUAL` / `$EDITOR` on a plain file: headers (`To:`, `Cc:`, `Bcc:`,
 `Subject:`, and `Attach:` lines naming files), a blank line, then the body. Back in nitidus you
@@ -108,6 +118,7 @@ are the defaults, with examples for the parts that start empty:
 
 ```toml
 theme = "auto"            # auto, dark or light
+key-style = "nitidus"     # or fastmail
 mouse = "on"              # off leaves clicks and text selection to the terminal
 
 [list]

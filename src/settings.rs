@@ -52,6 +52,9 @@ pub struct Settings {
     /// How new mail is announced.
     pub notify: NotifySettings,
 
+    /// Whose keys to follow, under any of `keys`.
+    pub key_style: KeyStyle,
+
     /// Keys for commands, by the name the palette gives them with dashes for spaces.
     pub keys: BTreeMap<String, Keys>,
 
@@ -134,6 +137,18 @@ pub struct NotifySettings {
 
     /// A command run with a title and a text, rather than asking the terminal.
     pub command: Option<String>,
+}
+
+/// Whose keys the app follows.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyStyle {
+    /// nitidus's own.
+    #[default]
+    Nitidus,
+
+    /// Fastmail's web app, where it has a key for the same thing.
+    Fastmail,
 }
 
 /// One key or several, as `ctrl-x`, `space` or a character.

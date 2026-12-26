@@ -12,7 +12,7 @@ expression: "help.join(\"\\n\")"
        esc  back / clear
        n p  next / prev (reader)
        s f  toggle read / flag
-       a d  archive / delete
+     a d !  archive / delete / spam
          w  hide until later
        M X  make a rule / run rules
          u  undo
@@ -21,7 +21,7 @@ expression: "help.join(\"\\n\")"
          *  mark messages like this
          T  thread view
          C  compact rows
-         W  reader below / beside
+       W Z  reader place / pane alone
          t  tidy / full subjects
          z  unfold / fold bundle
          b  bundle notifications
@@ -30,13 +30,14 @@ expression: "help.join(\"\\n\")"
          F  forward
          e  edit draft
          O  waiting to be sent
+       J K  scroll from the list
        o S  open / save attachments
          E  whole conversation
     ctrl-f  find in the message
        L B  links / open in browser
        1 9  first … ninth link
        . U  copy code or open page / unsubscribe
-         H  message source
+       H Y  source / copy part to clipboard
          /  search
          v  save search as a view
     ctrl-r  refresh

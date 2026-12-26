@@ -13,7 +13,7 @@ rust-version = "1.100"
 anyhow = "1"
 clap = { version = "4.5", features = ["derive"] }
 himalaya = "3.0.0"
-html2text = "0.17"
+html2text = { version = "0.17", features = ["css"] }
 io-pimdir = { version = "1.0.0", default-features = false, features = ["client", "mail"] }
 itertools = "0.16"
 jiff = { version = "1", default-features = false, features = ["serde", "std", "tz-system", "tzdb-zoneinfo"] }

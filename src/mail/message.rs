@@ -3,9 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::envelope::Address;
-
-/// The narrowest width HTML is rendered at, so a tiny pane still gets readable text.
-const MIN_HTML_WIDTH: usize = 20;
+use super::html;
 
 /// The schemes the link picker offers.
 const LINK_SCHEMES: [&str; 3] = ["https://", "http://", "mailto:"];
@@ -91,14 +89,23 @@ pub struct Part {
 }
 
 impl Message {
-    /// The body as plain text: the text part, else the HTML rendered to `width` columns.
+    /// The body as plain text: the text part, else the HTML laid out in `width` columns.
     pub fn body(&self, width: usize) -> String {
-        if let Some(text) = &self.text {
-            return text.replace("\r\n", "\n");
+        if let Some(html) = self.page() {
+            return html::plain(html, width);
         }
-        self.html
+        self.text
             .as_deref()
-            .map_or_default(|html| render_html(html, width))
+            .map_or_default(|text| text.replace("\r\n", "\n"))
+    }
+
+    /// The HTML to read, when the message has no words in plain text.
+    pub fn page(&self) -> Option<&str> {
+        let worded = self
+            .text
+            .as_deref()
+            .is_some_and(|text| !text.trim().is_empty());
+        self.html.as_deref().filter(|_| !worded)
     }
 
     /// The file names of the attachments, in order.
@@ -132,12 +139,12 @@ impl Message {
     /// Every http(s) and mailto link in the text and HTML parts, in order, without repeats.
     pub fn links(&self) -> Vec<String> {
         let text = self.text.as_deref().unwrap_or_default();
-        let html = self.html.as_deref().unwrap_or_default();
-        let mut links = Vec::new();
-        for link in LINK_SCHEMES
-            .iter()
-            .flat_map(|scheme| find_links([text, html], scheme))
-        {
+        let (linked, words) = self.html.as_deref().map_or_default(html::links);
+        let known = |link: &String| LINK_SCHEMES.iter().any(|scheme| link.starts_with(scheme));
+        let mut links: Vec<String> = Vec::new();
+        let written = written_links(text);
+        let linked = linked.into_iter().filter(known);
+        for link in written.chain(linked).chain(written_links(&words)) {
             if !links.contains(&link) {
                 links.push(link);
             }
@@ -146,17 +153,9 @@ impl Message {
     }
 }
 
-/// `html` as plain text wrapped at `width`, the HTML itself when it won't parse.
-fn render_html(html: &str, width: usize) -> String {
-    let rendered = html2text::config::plain_no_decorate()
-        .link_footnotes(true)
-        .string_from_read(html.as_bytes(), width.max(MIN_HTML_WIDTH));
-    rendered.unwrap_or_else(|_| html.to_owned())
-}
-
-/// The links starting with `scheme` in each of `texts`.
-fn find_links<'a>(texts: [&'a str; 2], scheme: &'a str) -> impl Iterator<Item = String> + 'a {
-    texts.into_iter().flat_map(move |text| {
+/// The links written out in `text`, by scheme.
+fn written_links(text: &str) -> impl Iterator<Item = String> {
+    LINK_SCHEMES.iter().flat_map(move |scheme| {
         text.match_indices(scheme)
             .map(|(at, _)| link_at(&text[at..]))
     })
@@ -238,5 +237,20 @@ mod tests {
         );
 
         assert_eq!(m.links(), ["https://ratatui.rs", "mailto:ada@x.test"]);
+    }
+
+    #[test]
+    fn html_links_are_where_they_lead_not_how_they_are_written() {
+        let m = message(
+            "",
+            r#"<img src="https://a.test/logo.png"><a href="https://a.test/?x=1&amp;y=2">Shop</a>"#,
+        );
+
+        assert_eq!(m.links(), ["https://a.test/?x=1&y=2"]);
+    }
+
+    #[test]
+    fn a_blank_text_part_gives_way_to_the_html() {
+        assert_eq!(message(" \r\n", "<p>Hi</p>").body(40), "Hi");
     }
 }

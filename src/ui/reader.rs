@@ -4,6 +4,7 @@ mod body;
 mod conversation;
 mod find;
 mod links;
+mod page;
 mod source;
 
 use itertools::Itertools as _;
@@ -17,7 +18,7 @@ use super::card::{Card, Field, Tone};
 use super::layout::{Placeholder, at_most_wide, below};
 use super::movement::{Movement, Navigate};
 use super::{dates, theme};
-use crate::mail::{Address, Headers, Message, Suggestion, suggestions};
+use crate::mail::{Address, Headers, Message, Run, Suggestion, html_lines, suggestions};
 
 /// The widest the body is drawn: mail is mostly hard-wrapped near 72–78 columns.
 const MEASURE: u16 = 84;
@@ -25,11 +26,23 @@ const MEASURE: u16 = 84;
 /// Lines a page key scrolls.
 const PAGE: u16 = 15;
 
+/// Lines a nudge scrolls, from the wheel or from another pane.
+const NUDGE: usize = 3;
+
 /// The reader's state.
 #[derive(Default)]
 pub struct Reader {
     /// The message shown, `None` before one is read.
     message: Option<Message>,
+
+    /// The message's links, in the order they are numbered.
+    links: Vec<String>,
+
+    /// What the message invites.
+    suggestions: Vec<Suggestion>,
+
+    /// The message's HTML laid out, and the width it was laid out for.
+    page: Option<(u16, Vec<Vec<Run>>)>,
 
     /// The message's raw source, once read.
     source: Option<String>,
@@ -46,6 +59,9 @@ pub struct Reader {
     /// Whether the header card is squeezed, for a short pane.
     pub dense: bool,
 
+    /// The keys its chips show.
+    pub keys: ChipKeys,
+
     /// Every message of the conversation, oldest first, when it is shown whole.
     turns: Vec<Turn>,
 
@@ -57,6 +73,29 @@ pub struct Reader {
 
     /// What is being looked for in the message.
     find: Option<Find>,
+}
+
+/// The keys the header card's chips show.
+#[derive(Clone, Debug)]
+pub struct ChipKeys {
+    /// Copies the code or opens the page.
+    pub suggested: String,
+
+    /// Ends the subscription.
+    pub unsubscribe: String,
+
+    /// Shows the whole conversation.
+    pub conversation: String,
+}
+
+impl Default for ChipKeys {
+    fn default() -> Self {
+        Self {
+            suggested: ".".to_owned(),
+            unsubscribe: "U".to_owned(),
+            conversation: "E".to_owned(),
+        }
+    }
 }
 
 /// What the reader shows.
@@ -80,6 +119,7 @@ impl Reader {
     pub fn clear(&mut self) {
         *self = Self {
             dense: self.dense,
+            keys: std::mem::take(&mut self.keys),
             ..Self::default()
         };
     }
@@ -92,6 +132,9 @@ impl Reader {
 
     /// Shows a message just read.
     pub fn show(&mut self, message: Message) {
+        self.links = message.links();
+        self.suggestions = suggestions(&message);
+        self.page = None;
         self.message = Some(message);
         self.loading = false;
     }
@@ -130,6 +173,17 @@ impl Reader {
         };
         self.scroll = 0;
         self.view == View::Source && self.source.is_none()
+    }
+
+    /// Scrolls a few lines at a time, or a page for a page's movement.
+    pub fn nudge(&mut self, movement: Movement) {
+        let times = match movement {
+            Movement::Down | Movement::Up => NUDGE,
+            Movement::PageDown | Movement::PageUp | Movement::Top | Movement::Bottom => 1,
+        };
+        for _ in 0..times {
+            self.navigate(movement);
+        }
     }
 
     /// Whether the source view is shown.
@@ -174,14 +228,22 @@ impl Reader {
         let height = card.height().min(area.height);
         card.render(Rect { height, ..area }, buf);
         let body = at_most_wide(below(area, height + 1).inner(Margin::new(3, 0)), MEASURE);
-        let (mut lines, start) = if self.turns.is_empty() {
-            (message_lines(message, body.width), 0)
+        let (lines, start) = if self.turns.is_empty() {
+            (
+                own_lines(message, &self.links, &mut self.page, body.width),
+                0,
+            )
         } else {
             conversation::lines(&self.turns, body.width)
         };
         if std::mem::take(&mut self.seek_selected) {
             self.scroll = find::rows_of(&lines[..start], body.width);
         }
+        self.render_body(lines, body, buf);
+    }
+
+    /// `lines` scrolled, with what was found in them lit and counted below.
+    fn render_body(&mut self, mut lines: Vec<Line<'static>>, body: Rect, buf: &mut Buffer) {
         let Some(find) = &mut self.find else {
             render_scrolled(lines, &mut self.scroll, body, buf);
             return;
@@ -197,7 +259,7 @@ impl Reader {
     fn message_card(&self, message: &Message) -> Card<'static> {
         let mut card = Card {
             dense: self.dense,
-            ..card(message)
+            ..card(message, actions(&self.suggestions, &self.keys))
         };
         if self.conversation > 1 {
             let label = if self.turns.is_empty() {
@@ -205,22 +267,47 @@ impl Reader {
             } else {
                 "Only this".to_owned()
             };
-            card.actions.push(("E", label));
+            card.actions.push((self.keys.conversation.clone(), label));
         }
         card
     }
 }
 
-/// The message's body as lines, its links numbered.
-fn message_lines(message: &Message, width: u16) -> Vec<Line<'static>> {
+/// The message's body as lines, from its HTML when it has no words in plain text.
+fn own_lines(
+    message: &Message,
+    links: &[String],
+    laid_out: &mut Option<(u16, Vec<Vec<Run>>)>,
+    width: u16,
+) -> Vec<Line<'static>> {
+    match message.page() {
+        Some(html) => page_lines(laid_out, html, links, width),
+        None => message_lines(message, links, width),
+    }
+}
+
+/// An HTML body as lines, laid out again only when the width has changed since `laid_out`.
+fn page_lines(
+    laid_out: &mut Option<(u16, Vec<Vec<Run>>)>,
+    html: &str,
+    links: &[String],
+    width: u16,
+) -> Vec<Line<'static>> {
+    laid_out.take_if(|(before, _)| *before != width);
+    let (_, page) = laid_out.get_or_insert_with(|| (width, html_lines(html, page::room(width))));
+    page::lines(page, links)
+}
+
+/// The message's plain body as lines, its links numbered.
+fn message_lines(message: &Message, links: &[String], width: u16) -> Vec<Line<'static>> {
     let text = message.body(usize::from(width));
-    let text = links::mark(&text, &message.links());
-    let lines = body_lines(&reflow(&text)).into_iter();
-    lines.map(links::styled).collect()
+    let text = links::mark(&text, links);
+    let styled = body_lines(&reflow(&text)).into_iter();
+    styled.map(links::styled).collect()
 }
 
 /// The message's header card: subject, sender, recipients, date and attachments.
-fn card(message: &Message) -> Card<'static> {
+fn card(message: &Message, actions: Vec<(String, String)>) -> Card<'static> {
     let headers = &message.headers;
     let subject = headers
         .subject
@@ -236,21 +323,21 @@ fn card(message: &Message) -> Card<'static> {
         fields: header_fields(headers),
         chips,
         dense: false,
-        actions: actions(message),
+        actions,
     }
 }
 
-/// What `.` and `U` do with the message, when its text invites anything.
-fn actions(message: &Message) -> Vec<(&'static str, String)> {
+/// What the message invites, each with its key.
+fn actions(suggestions: &[Suggestion], keys: &ChipKeys) -> Vec<(String, String)> {
     let key = |suggestion: &Suggestion| match suggestion {
-        Suggestion::Unsubscribe(_) => "U",
-        Suggestion::CopyCode(_) | Suggestion::Open { .. } => ".",
+        Suggestion::Unsubscribe(_) => keys.unsubscribe.clone(),
+        Suggestion::CopyCode(_) | Suggestion::Open { .. } => keys.suggested.clone(),
     };
-    let mut actions: Vec<(&'static str, String)> = suggestions(message)
+    let mut actions: Vec<(String, String)> = suggestions
         .iter()
         .map(|suggestion| (key(suggestion), suggestion.label()))
         .collect();
-    actions.dedup_by_key(|&mut (key, _)| key);
+    actions.dedup_by(|(next, _), (key, _)| next == key);
     actions
 }
 
@@ -279,9 +366,15 @@ fn field(label: &'static str, addresses: &[Address], tone: Tone) -> Field {
     Field { label, value, tone }
 }
 
-/// `lines` wrapped into `area`, scrolled by `scroll`, which is kept so half a screen still shows.
+/// `lines` wrapped into `area`, scrolled by `scroll`. What fits stays put; longer text scrolls
+/// until half a screen of it still shows.
 fn render_scrolled(lines: Vec<Line<'static>>, scroll: &mut u16, area: Rect, buf: &mut Buffer) {
-    let max = find::rows_of(&lines, area.width).saturating_sub(area.height / 2);
+    let rows = find::rows_of(&lines, area.width);
+    let max = if rows <= area.height {
+        0
+    } else {
+        rows - area.height / 2
+    };
     *scroll = (*scroll).min(max);
     Paragraph::new(lines)
         .wrap(Wrap { trim: false })
@@ -293,6 +386,7 @@ fn render_scrolled(lines: Vec<Line<'static>>, scroll: &mut u16, area: Rect, buf:
 mod tests {
     use indoc::indoc;
     use insta::assert_snapshot;
+    use rstest::rstest;
 
     use super::*;
     use crate::mail::fixtures::message;
@@ -336,6 +430,37 @@ mod tests {
         --
         Ada
         ");
+    }
+
+    #[rstest]
+    #[case::lines(&[Movement::Down], "line 4")]
+    #[case::lines_back(&[Movement::Down, Movement::Down, Movement::Up], "line 4")]
+    #[case::a_page(&[Movement::PageDown], "line 16")]
+    fn a_nudge_scrolls_a_few_lines_and_a_page_a_page(
+        #[case] movements: &[Movement],
+        #[case] first: &str,
+    ) {
+        let lines: Vec<String> = (1..=60).map(|number| format!("line {number}")).collect();
+        let mut reader = reader(&lines.join("\n"));
+
+        for &movement in movements {
+            reader.nudge(movement);
+        }
+
+        let screen = render(50, 20, |area, buf| reader.render(area, buf));
+        let shown = screen.lines().map(str::trim);
+        let top = shown.into_iter().find(|line| line.starts_with("line "));
+        assert_eq!(top, Some(first));
+    }
+
+    #[test]
+    fn a_message_that_fits_goes_back_to_its_top() {
+        let mut reader = reader("first\n\nlast");
+        reader.nudge(Movement::PageDown);
+
+        let screen = render(50, 20, |area, buf| reader.render(area, buf));
+
+        assert!(screen.contains("first"), "{screen}");
     }
 
     #[test]

@@ -13,7 +13,7 @@ use jiff::{SignedDuration, Timestamp};
 use super::overlay::Overlay;
 use super::triage::plural;
 use super::{App, Awaiting};
-use crate::mail::{Draft, Envelope, FlagChange, FlagUpdate, Role, Selection, Transfer};
+use crate::mail::{Draft, Envelope, FlagChange, FlagUpdate, Mark, Role, Selection, Transfer};
 use crate::model::{Change, EffectId};
 use crate::store::Errand;
 use crate::ui::composer::Composer;
@@ -187,15 +187,23 @@ impl App {
 
     /// Moves `selection` to the mailbox `to`, saying `said` of it.
     pub(super) fn send_move(&mut self, selection: &Selection, to: String, said: &str) {
+        let transfer = Transfer {
+            from: selection.clone(),
+            to,
+            marks: Vec::new(),
+        };
+        self.send_transfer(transfer, said);
+    }
+
+    /// Moves messages, changing the keywords `transfer` names, saying `said` of it.
+    pub(super) fn send_transfer(&mut self, transfer: Transfer, said: &str) {
+        let selection = transfer.from.clone();
         let envelopes = self.list.envelopes_among(&selection.ids);
         let errand = Errand::Move {
             message_ids: message_ids(&envelopes),
-            transfer: Transfer {
-                from: selection.clone(),
-                to,
-            },
+            transfer,
         };
-        self.take_off_screen(errand, selection, said);
+        self.take_off_screen(errand, &selection, said);
     }
 
     /// Deletes `selection`.
@@ -364,13 +372,7 @@ impl App {
     /// The connection failed before messages came back: move them once there is one.
     pub(super) fn bring_back_later(&mut self, back: BringBack) {
         let errand = Errand::Move {
-            transfer: Transfer {
-                from: Selection {
-                    mailbox: back.from,
-                    ids: back.once,
-                },
-                to: back.to,
-            },
+            transfer: back.transfer,
             message_ids: back.message_ids,
         };
         let id = self.add_errand(errand, None, Timestamp::now());
@@ -384,30 +386,36 @@ impl App {
 
     /// How to reverse an errand the backend has done, or why it can't be.
     fn way_back(&self, errand: Errand) -> Result<BringBack, &'static str> {
-        let (went_to, from, message_ids) = match errand {
+        let lost = "Too late to undo: the messages can't be found again";
+        let (done, message_ids) = match errand {
             Errand::Send(_) => return Err("Already sent"),
             Errand::Flag { .. } => return Err("Nothing to undo"),
             Errand::Move {
                 transfer,
                 message_ids,
-            } => (Some(transfer.to), transfer.from, message_ids),
+            } => (transfer, message_ids),
             Errand::Delete {
                 selection,
                 message_ids,
-            } => {
-                let trash = self.sidebar.find(Role::Trash);
-                (trash.map(|trash| trash.id.clone()), selection, message_ids)
-            }
+            } => (self.to_trash(selection).ok_or(lost)?, message_ids),
         };
-        went_to
-            .filter(|to| *to != from.mailbox && !message_ids.is_empty())
-            .map(|went_to| BringBack {
-                from: went_to,
-                message_ids,
-                once: from.ids,
-                to: from.mailbox,
-            })
-            .ok_or("Too late to undo: the messages can't be found again")
+        if done.to == done.from.mailbox || message_ids.is_empty() {
+            return Err(lost);
+        }
+        Ok(BringBack {
+            transfer: reversed(done),
+            message_ids,
+        })
+    }
+
+    /// What deleting `selection` did: moved it to the trash, if there is one.
+    fn to_trash(&self, selection: Selection) -> Option<Transfer> {
+        let trash = self.sidebar.find(Role::Trash)?;
+        Some(Transfer {
+            from: selection,
+            to: trash.id.clone(),
+            marks: Vec::new(),
+        })
     }
 
     /// Reverses a flag change.
@@ -420,6 +428,30 @@ impl App {
         self.send_flag(update);
         self.show_list();
     }
+}
+
+/// The way back from where `done` took its messages, under the ids they had.
+fn reversed(done: Transfer) -> Transfer {
+    let marks = unmark(&done.marks);
+    let Selection { mailbox, ids } = done.from;
+    Transfer {
+        from: Selection {
+            mailbox: done.to,
+            ids,
+        },
+        to: mailbox,
+        marks,
+    }
+}
+
+/// What clears the keywords `marks` set. One they cleared stays so: it said the opposite of what
+/// was just undone, and nothing tells whether it was there.
+fn unmark(marks: &[Mark]) -> Vec<Mark> {
+    let set = marks
+        .iter()
+        .filter(|(_, change)| *change == FlagChange::Add);
+    set.map(|&(keyword, _)| (keyword, FlagChange::Remove))
+        .collect()
 }
 
 /// The `Message-ID`s of `envelopes`, leaving out those without one.
@@ -511,6 +543,16 @@ mod tests {
         let notice = app.notice.as_ref().map(Notice::status);
         assert!(matches!(notice, Some(Status::Info("Put back 1 message"))));
         assert_eq!(archived(&mut app), 2);
+    }
+
+    #[test]
+    fn undoing_a_report_clears_what_it_set_and_claims_nothing_new() {
+        let marks = [
+            (Keyword::Junk, FlagChange::Add),
+            (Keyword::NotJunk, FlagChange::Remove),
+        ];
+
+        assert_eq!(unmark(&marks), [(Keyword::Junk, FlagChange::Remove)]);
     }
 
     #[test]

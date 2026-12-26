@@ -10,24 +10,24 @@ expression: screen
   ✎ Drafts      tab h l   switch pane                              F   forward                                         ▕
   ↑ Sent          enter   open                                     e   edit draft                                      ▕
   ▤ Archive           g   go to…                                   O   waiting to be sent                   grounds    ▕
-  ✕ Trash             :   find a command                                                                               ▕
-                      i   one message at a time             Read                                            Rust       ▕
-  VIEWS             esc   back / clear                           o S   open / save attachments                         ▕
-                    n p   next / prev (reader)                     E   whole conversation                              ▕
-  ⌕ Later                                                     ctrl-f   find in the message                             ▕
-  ⌕ Unread     Messages                                          L B   links / open in browser                         ▕
-  ⌕ Flagged         s f   toggle read / flag                     1 9   first … ninth link
-  ⌕ Files           a d   archive / delete                       . U   copy code or open page / unsubscri
-  ⌕ Failing           w   hide until later                         H   message source
-  ⌕ Last 2 d        M X   make a rule / run rules
-                      u   undo                              Mailboxes
-                    m y   move / copy to…                          /   search
-                    x V   mark / mark all                          v   save search as a view
-                      *   mark messages like this             ctrl-r   refresh
-                      T   thread view                          n R D   new / rename / delete
-                      C   compact rows                             A   switch account
-                      W   reader below / beside                    q   quit
-                      t   tidy / full subjects
+  ! Spam              :   find a command                                                                               ▕
+  ✕ Trash             i   one message at a time             Read                                            Rust       ▕
+                    esc   back / clear                           J K   scroll from the list                            ▕
+  VIEWS             n p   next / prev (reader)                   o S   open / save attachments                         ▕
+                                                                   E   whole conversation                              ▕
+  ⌕ Later      Messages                                       ctrl-f   find in the message                             ▕
+  ⌕ Unread          s f   toggle read / flag                     L B   links / open in browser
+  ⌕ Flagged       a d !   archive / delete / spam                1 9   first … ninth link
+  ⌕ Files             w   hide until later                       . U   copy code or open page / unsubscri
+  ⌕ Failing         M X   make a rule / run rules                H Y   source / copy part to clipboard
+  ⌕ Last 2 d          u   undo
+                    m y   move / copy to…                   Mailboxes
+                    x V   mark / mark all                          /   search
+                      *   mark messages like this                  v   save search as a view
+                      T   thread view                         ctrl-r   refresh
+                      C   compact rows                         n R D   new / rename / delete
+                    W Z   reader place / pane alone                A   switch account
+                      t   tidy / full subjects                     q   quit
                       z   unfold / fold bundle
   ● demo              b   bundle notifications
 

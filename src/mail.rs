@@ -7,6 +7,7 @@
 mod client;
 mod draft;
 mod envelope;
+mod html;
 mod mailbox;
 mod message;
 mod outage;
@@ -30,9 +31,10 @@ pub use draft::{ComposeKind, Draft, ReplyScope, Submit, Template, split_addresse
 pub use envelope::{
     Address, Envelope, EnvelopePage, FlagChange, HIDDEN, Keyword, PageQuery, RETURNED,
 };
+pub use html::{Look, Run, lines as html_lines};
 pub use mailbox::{Mailbox, Role};
 pub use message::{Headers, Message};
 pub use outage::Reach;
 pub use receipt::{DeleteAction, Receipt};
-pub use selection::{FlagUpdate, MessageRef, Selection, Transfer};
+pub use selection::{FlagUpdate, Mark, MessageRef, Selection, Transfer};
 pub use suggestion::{Suggestion, suggestions};

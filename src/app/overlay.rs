@@ -29,6 +29,9 @@ pub enum Overlay {
     /// Where a second key goes, after `g`.
     Go,
 
+    /// Which part of the message to copy, after `Y`.
+    Copy,
+
     /// Groups of messages to mark, by id.
     Similar(Picker<Vec<String>>),
 
@@ -74,6 +77,9 @@ pub enum PickFor {
 
     /// A downloaded attachment to open.
     File,
+
+    /// Text to copy, by what it is called.
+    Copy(&'static str),
 }
 
 /// What typed text is for.
@@ -129,6 +135,7 @@ impl App {
             Overlay::Picker(picker, purpose) => self.on_picker_key(picker, purpose, key),
             Overlay::Palette(picker) => self.on_palette_key(picker, key),
             Overlay::Go => self.on_go_key(key),
+            Overlay::Copy => self.on_copy_key(key),
             Overlay::Similar(picker) => self.on_similar_key(picker, key),
             Overlay::Attachment(picker, then) => self.on_attachment_key(picker, then, key),
             Overlay::Rule(making) => self.on_rule_key(making, key),
@@ -219,6 +226,7 @@ impl App {
             PickFor::CopyTo => self.copy_to(choice),
             PickFor::Account => self.switch_account(&choice),
             PickFor::Link | PickFor::File => self.open_target(&choice),
+            PickFor::Copy(name) => self.copy(name, &choice),
         }
     }
 

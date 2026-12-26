@@ -1,5 +1,6 @@
 //! The session every command of the run goes through, and how a command's output is captured.
 
+mod keywords;
 mod writing;
 
 use std::collections::HashMap;
@@ -238,6 +239,9 @@ impl MailClient {
         keyword: Keyword,
         change: FlagChange,
     ) -> Result<Receipt> {
+        if keyword == Keyword::NotJunk {
+            return self.set_keyword(selection, "$notjunk", change);
+        }
         let argv = [
             "flag",
             change.verb(),
@@ -250,8 +254,17 @@ impl MailClient {
         self.run_on(&argv, &selection.ids)
     }
 
-    /// Moves messages to another mailbox.
+    /// Moves messages to another mailbox, changing the keywords the transfer names first, while
+    /// their ids are known. A backend that can't keep a keyword still moves them.
     pub fn move_messages(&mut self, transfer: &Transfer) -> Result<Receipt> {
+        for &(keyword, change) in &transfer.marks {
+            let marked = self.set_flag(&transfer.from, keyword, change);
+            if let Err(error) = marked
+                && Reach::of(&error) != Reach::Refused
+            {
+                return Err(error);
+            }
+        }
         let argv = [
             "message",
             "move",
@@ -353,8 +366,11 @@ impl MailClient {
         let argv: Vec<&str> = argv.into_iter().collect();
         if self.kept == Kept::Renew && self.used.elapsed() > IDLE {
             self.session.email = None;
+            (self.session.imap, self.session.jmap) = (None, None);
         }
-        let kept = self.session.is_connected();
+        let kept = self.session.is_connected()
+            || self.session.imap.is_some()
+            || self.session.jmap.is_some();
         let started = Instant::now();
         let result = self.run_once(format, &argv);
         let gone = |error| Reach::of(error) != Reach::Refused && started.elapsed() < FAILED_FAST;

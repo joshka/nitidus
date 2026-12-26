@@ -140,6 +140,7 @@ impl App {
         let transfer = Transfer {
             from: from.clone(),
             to: to.to_owned(),
+            marks: Vec::new(),
         };
         let errand = Errand::Move {
             transfer,

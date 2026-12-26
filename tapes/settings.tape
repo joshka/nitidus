@@ -27,8 +27,8 @@ Screenshot+Mouse target/screens/settings-2-mouse.png
 Wait+Screen@25s /Settings read again/
 Sleep 1500ms
 Screenshot target/screens/settings-3-reloaded.png
-MouseMove 8 12 duration: 500ms
-MouseClick 8 12
+MouseMove 8 13 duration: 500ms
+MouseClick 8 13
 Wait+Screen /⌕ +from:priya/
 Sleep 1500ms
 Screenshot target/screens/settings-4-view.png

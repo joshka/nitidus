@@ -61,6 +61,7 @@ fn reading_leaves_a_message_unread_and_flags_and_moves_apply() {
     let transfer = Transfer {
         from: selection,
         to: "Archive".into(),
+        marks: Vec::new(),
     };
     client.move_messages(&transfer).expect("a move");
 
@@ -121,6 +122,7 @@ fn a_reply_threads_though_the_message_it_answers_was_archived() {
             ids: vec![source.id],
         },
         to: "Archive".into(),
+        marks: Vec::new(),
     };
     client.move_messages(&archived).expect("a move");
 

@@ -9,6 +9,7 @@ mod action;
 mod arrivals;
 mod compose;
 mod connection;
+mod copying;
 mod elsewhere;
 mod go;
 mod keymap;
@@ -44,7 +45,7 @@ use self::compose::Drafting;
 use self::connection::Connection;
 pub use self::keymap::customize as use_keys;
 use self::mouse::Panes;
-use self::navigation::Focus;
+use self::navigation::{Focus, Shown};
 use self::notice::Notice;
 use self::opening::Opening;
 use self::outbox::Outbox;
@@ -114,6 +115,9 @@ pub struct App {
 
     /// Whether the reader sits below the list rather than beside it.
     stacked: bool,
+
+    /// Which panes are drawn.
+    shown: Shown,
 
     /// How many messages there were when going through them one at a time began, if it has.
     one_by_one: Option<usize>,
@@ -229,6 +233,7 @@ impl App {
             reader: Reader::default(),
             drafting: Drafting::default(),
             stacked: settings.list.reader == ReaderPlace::Below,
+            shown: Shown::default(),
             one_by_one: None,
             focus: Focus::List,
             overlay: None,

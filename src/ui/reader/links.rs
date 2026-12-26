@@ -25,8 +25,13 @@ pub fn mark(body: &str, links: &[String]) -> String {
     let text = footnotes.iter().fold(text, |text, (label, url)| {
         mark_footnote(&text, label, number_of(links, url))
     });
+    mark_urls(&text, links)
+}
+
+/// `text` with each of `links` written out in it shortened and marked.
+pub fn mark_urls(text: &str, links: &[String]) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut rest = text.as_str();
+    let mut rest = text;
     while let Some((at, url)) = next_url(rest, links) {
         out.push_str(&rest[..at]);
         out.push_str(&marked(&shorten(url), number_of(links, url)));
@@ -44,24 +49,18 @@ pub fn styled(line: Line<'static>) -> Line<'static> {
 }
 
 /// A span split at its links.
-fn style_span(span: Span<'static>) -> Vec<Span<'static>> {
+pub fn style_span(span: Span<'static>) -> Vec<Span<'static>> {
     if !span.content.contains(START) {
         return vec![span];
     }
-    let t = theme();
-    let link = span.style.fg(t.accent).add_modifier(Modifier::UNDERLINED);
-    let number = Style::new().fg(t.unread).bg(t.chip);
+    let link = link_style(span.style);
     let mut spans = Vec::new();
     for (index, piece) in span.content.split(START).enumerate() {
         let end = piece.char_indices().find(|&(_, c)| is_marker(c));
         match end.filter(|_| index > 0) {
             Some((at, marker)) => {
                 spans.push(Span::styled(piece[..at].to_owned(), link));
-                spans.push(Span::raw(" "));
-                spans.push(Span::styled(
-                    format!(" {} ", u32::from(marker) - END),
-                    number,
-                ));
+                spans.extend(number_spans(u32::from(marker) - END));
                 let after = piece[at + marker.len_utf8()..].to_owned();
                 spans.push(Span::styled(after, span.style));
             }
@@ -69,6 +68,18 @@ fn style_span(span: Span<'static>) -> Vec<Span<'static>> {
         }
     }
     spans
+}
+
+/// How a link's words look, where the text around them has `style`.
+pub fn link_style(style: Style) -> Style {
+    style.fg(theme().accent).add_modifier(Modifier::UNDERLINED)
+}
+
+/// The number a link opens by, set off from its words.
+pub fn number_spans(number: u32) -> [Span<'static>; 2] {
+    let t = theme();
+    let style = Style::new().fg(t.unread).bg(t.chip);
+    [Span::raw(" "), Span::styled(format!(" {number} "), style)]
 }
 
 /// Whether `c` is one of the characters links are marked with.
@@ -83,7 +94,7 @@ fn marked(text: &str, number: Option<u32>) -> String {
 }
 
 /// The number `url` opens by, counted from 1.
-fn number_of(links: &[String], url: &str) -> Option<u32> {
+pub fn number_of(links: &[String], url: &str) -> Option<u32> {
     let index = links.iter().take(MAX_LINKS).position(|link| link == url)?;
     u32::try_from(index + 1).ok()
 }

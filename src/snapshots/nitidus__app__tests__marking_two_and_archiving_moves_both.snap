@@ -10,17 +10,17 @@ expression: screen
   ✎ Drafts              ●        yyyy-mm-dd Ratatui Weekly         Ratatui Weekly #88: less boxes, more backgrounds    ▕
   ↑ Sent                ● ⎘      yyyy-mm-dd Charles Babbage        Difference engine no. 2 - drawings                  ▕
   ▤ Archive                      yyyy-mm-dd Ferris                 Your crate was mentioned in This Week in Rust       ▕
-  ✕ Trash                 ★      yyyy-mm-dd Margaret Hamilton      Priority display review                             ▕
-                                 yyyy-mm-dd Calendar               Invitation: Design review @ Fri 10:00               ▕
-  VIEWS                          yyyy-mm-dd Dennis Ritchie  3      Why is the pointer syntax like that?                ▕
-                        ●        yyyy-mm-dd Barbara Liskov         Substitutability, one more time                     ▕
-  ⌕ Later          0             yyyy-mm-dd Ken Thompson           Trusting trust                                      ▕
-  ⌕ Unread         3             yyyy-mm-dd Hedy Lamarr            Frequency hopping patent draft                      ▕
-  ⌕ Flagged       11     Weekend hike?
-  ⌕ Files          1      From  Linus Field <linus@field.test>
-  ⌕ Failing CI     0        To  Rae Field <rae@nitidus.test>
-  ⌕ Last 2 days    0      Date  Day, d Mon yyyy  hh:mm
-
+  ! Spam                  ★      yyyy-mm-dd Margaret Hamilton      Priority display review                             ▕
+  ✕ Trash                        yyyy-mm-dd Calendar               Invitation: Design review @ Fri 10:00               ▕
+                                 yyyy-mm-dd Dennis Ritchie  3      Why is the pointer syntax like that?                ▕
+  VIEWS                 ●        yyyy-mm-dd Barbara Liskov         Substitutability, one more time                     ▕
+                                 yyyy-mm-dd Ken Thompson           Trusting trust                                      ▕
+  ⌕ Later          0             yyyy-mm-dd Hedy Lamarr            Frequency hopping patent draft                      ▕
+  ⌕ Unread         3     Weekend hike?
+  ⌕ Flagged       11      From  Linus Field <linus@field.test>
+  ⌕ Files          1        To  Rae Field <rae@nitidus.test>
+  ⌕ Failing CI     0      Date  Day, d Mon yyyy  hh:mm
+  ⌕ Last 2 days    0
                          Thinking of doing the ridge trail on Saturday if the weather holds. Forecast says
                          clear until about 4pm. You in?
 

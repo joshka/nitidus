@@ -27,7 +27,7 @@ impl App {
     /// Reads the settings and applies what differs, so what a key changed since stays otherwise.
     fn reload(&mut self) -> Result<()> {
         let mut new = Settings::load(&self.settings.path)?;
-        keymap::customize(&new.keys)?;
+        keymap::customize(new.key_style, &new.keys)?;
         new.picked_theme = self.settings.picked_theme;
         theme::set(new.palette());
         let old = std::mem::replace(&mut self.settings, new);
