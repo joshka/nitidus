@@ -4,12 +4,18 @@ use std::fmt;
 
 use serde::Deserialize;
 
+use super::Labeling;
+
 /// The answer of a write acting on messages, or of a send or save.
 #[derive(Debug, Default, Deserialize)]
 pub struct Receipt {
     /// Whether a sync engine applies the write later (pimdir) rather than now.
     #[serde(default)]
     pub queued: bool,
+
+    /// The id of the message a save or an add put in a mailbox, where the backend says.
+    #[serde(default)]
+    pub id: Option<String>,
 
     /// What `message delete` did, `None` for other writes.
     #[serde(default)]
@@ -18,6 +24,11 @@ pub struct Receipt {
     /// The items the write could not act on.
     #[serde(default)]
     pub errors: Vec<ItemError>,
+
+    /// The labels that moving the messages back would lose, for undo to put back: those a delete
+    /// took off, and where a move goes if some were there already.
+    #[serde(skip)]
+    pub labels: Vec<Labeling>,
 }
 
 /// What `message delete` did to the messages it was given.

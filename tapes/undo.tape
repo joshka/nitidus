@@ -1,4 +1,4 @@
-# Archive, delete and flag, each taken back with u.
+# Archive, delete and flag, each taken back with u, and done again with &.
 Output target/screens/undo.gif
 Set Shell "bash"
 Set Columns 150
@@ -36,4 +36,11 @@ Sleep 1.5s
 Type@350ms "u"
 Sleep 700ms
 Screenshot target/screens/undo-4-back.png
+Sleep 1.5s
+Caption "&: redo, then u to undo that too"
+Type@350ms "&"
+Sleep 700ms
+Screenshot target/screens/undo-5-redone.png
+Sleep 1.5s
+Type@350ms "u"
 Sleep 1.5s

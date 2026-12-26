@@ -3,13 +3,14 @@
 use std::path::PathBuf;
 
 use anyhow::{Result, bail};
+use jiff::Timestamp;
 
 use super::leftovers::clear;
 use super::response::{Response, Write};
 use super::{AccountSpec, Lane, Reach};
 use crate::mail::{
-    ComposeKind, Draft, FlagUpdate, Labeling, MailClient, Message, MessageRef, PageQuery, Receipt,
-    Selection, Submit, Transfer,
+    ComposeKind, Draft, FlagUpdate, HeldMail, Labeling, MailClient, MaskedAddress, MaskedState,
+    Message, MessageRef, PageQuery, Receipt, Selection, Submit, Transfer,
 };
 use crate::store::Errand;
 
@@ -74,6 +75,27 @@ pub enum Request {
 
     /// Send or save a draft.
     Submit(Box<Draft>, Submit),
+
+    /// Whether the account has masked addresses.
+    Masks,
+
+    /// The account's masked addresses.
+    MaskedAddresses,
+
+    /// Make a masked address for what this says.
+    MakeMasked(String),
+
+    /// Have mail to a masked address arrive, or not.
+    SetMasked(MaskedAddress, MaskedState),
+
+    /// Have the server send a draft at a time.
+    Hold(Box<Draft>, Timestamp),
+
+    /// Which messages the server holds until their time.
+    HeldMail,
+
+    /// Take a message back from the server that holds it, into Drafts.
+    Release(HeldMail),
 
     /// Write a message's attachments to a directory.
     Download(Download),
@@ -183,6 +205,7 @@ pub enum AfterDownload {
 
 impl Request {
     /// The lane this request runs on.
+    #[expect(clippy::too_many_lines, reason = "one line per request")]
     pub fn lane(&self) -> Lane {
         match self {
             Self::Envelopes(listing) => listing.purpose.lane(),
@@ -191,6 +214,9 @@ impl Request {
             | Self::Read(_)
             | Self::Source(_)
             | Self::Labels(_)
+            | Self::Masks
+            | Self::MaskedAddresses
+            | Self::HeldMail
             | Self::Template(_)
             | Self::Download(_) => Lane::Read,
             Self::Counts | Self::Fetch(_) | Self::ClearOthers(_) => Lane::Background,
@@ -204,13 +230,17 @@ impl Request {
             | Self::CreateMailbox(_)
             | Self::RenameMailbox(_)
             | Self::DeleteMailbox(_)
-            | Self::Submit(..) => Lane::Write,
+            | Self::MakeMasked(_)
+            | Self::SetMasked(..)
+            | Self::Submit(..)
+            | Self::Hold(..)
+            | Self::Release(_) => Lane::Write,
         }
     }
 
     /// Whether it changes messages where they are kept. Sending adds one, and may wait on a server.
     pub fn rewrites(&self) -> bool {
-        self.lane() == Lane::Write && !matches!(self, Self::Submit(..))
+        self.lane() == Lane::Write && !matches!(self, Self::Submit(..) | Self::Hold(..))
     }
 
     /// Runs the request over the session and answers it.
@@ -240,6 +270,27 @@ impl Request {
             Self::DeleteMailbox(id) => delete_mailbox(client, &id),
             Self::Template(opening) => template(client, *opening),
             Self::Submit(draft, how) => submit(client, &draft, how),
+            Self::Masks => {
+                let has = client.has_masked_addresses();
+                answer("ask for masked addresses", has, Response::Masks)
+            }
+            Self::MaskedAddresses => {
+                let listed = client.masked_addresses();
+                answer("list masked addresses", listed, Response::MaskedAddresses)
+            }
+            Self::MakeMasked(description) => {
+                let made = client.make_masked_address(&description);
+                answer("make an address", made, Response::MaskedMade)
+            }
+            Self::SetMasked(address, state) => {
+                let set = client.set_masked_state(&address, state);
+                answer("change the address", set, |()| {
+                    Response::MaskedSet(address, state)
+                })
+            }
+            Self::Hold(draft, at) => answer("send later", client.hold(&draft, at), Response::Held),
+            Self::HeldMail => answer("list held mail", client.held_mail(), Response::HeldMail),
+            Self::Release(mail) => answer("take back", client.release(&mail), Response::Released),
             Self::Download(job) => download(client, &job),
             Self::ClearOthers(spec) => clear_others(&spec),
         }

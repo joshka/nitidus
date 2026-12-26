@@ -22,11 +22,12 @@ use serde::Deserialize;
 use toml::Table;
 
 use super::Address;
+use crate::settings::himalaya_configs;
 
 /// Where the accounts come from.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Accounts {
-    /// Himalaya's config files, read as one; those in its usual places when none are named.
+    /// Himalaya's config files, read as one; the one [`usual_file`] picks when none are named.
     Files(Vec<PathBuf>),
 
     /// The settings.
@@ -57,7 +58,8 @@ impl Accounts {
     /// account of the same name there.
     pub fn files(&self) -> Vec<PathBuf> {
         match self {
-            Self::Files(files) => files.clone(),
+            Self::Files(named) if named.is_empty() => vec![usual_file()],
+            Self::Files(named) => named.clone(),
             Self::Own(_) => vec![PathBuf::new()],
         }
     }
@@ -65,7 +67,7 @@ impl Accounts {
     /// The account `name`, or the default one, with its name and what all accounts share.
     pub fn resolve(&self, name: Option<&str>) -> Result<(Config, String, AccountConfig)> {
         match self {
-            Self::Files(files) => resolve_account(files, name),
+            Self::Files(_) => resolve_account(&self.files(), name),
             Self::Own(own) => {
                 let mut config = own.config()?;
                 let (name, account) = config.take_account(name)?;
@@ -116,6 +118,20 @@ impl From<Vec<PathBuf>> for Accounts {
     fn from(files: Vec<PathBuf>) -> Self {
         Self::Files(files)
     }
+}
+
+/// The one of Himalaya's usual files to read. Himalaya itself reads all it finds as one, so a
+/// config left behind by an older version would spoil the current one.
+fn usual_file() -> PathBuf {
+    let ours = himalaya_configs();
+    first_there(ours.into_iter().chain(Config::default_paths()))
+}
+
+/// The first of `places` that exists, or the very first when none does, for an error to name.
+fn first_there(places: impl Iterator<Item = PathBuf>) -> PathBuf {
+    let places: Vec<PathBuf> = places.collect();
+    let there = places.iter().find(|path| path.exists());
+    there.or(places.first()).cloned().unwrap_or_default()
 }
 
 /// The `[accounts.<name>]` tables of the settings, kept as written.
@@ -238,6 +254,23 @@ mod tests {
         assert_eq!(named.clone().with_own(&own), named);
         assert_eq!(usual.clone().with_own(&own), Accounts::Own(own.clone()));
         assert_eq!(Accounts::Own(own).with_own(&OwnAccounts::default()), usual);
+    }
+
+    #[test]
+    fn one_usual_file_is_read_and_the_first_place_is_named_when_there_is_none() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let places = ["none", "current", "old"].map(|name| dir.path().join(name));
+        let pick = || first_there(places.iter().cloned());
+
+        let before = pick();
+        std::fs::write(&places[2], "").expect("written");
+        let only_old = pick();
+        std::fs::write(&places[1], "").expect("written");
+
+        assert_eq!(
+            [before, only_old, pick()],
+            [0, 2, 1].map(|i| places[i].clone())
+        );
     }
 
     #[test]

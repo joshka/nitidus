@@ -3,7 +3,8 @@
 use super::leftovers::Cleared;
 use super::request::{AfterDownload, BringBack};
 use crate::mail::{
-    Draft, EnvelopePage, Mailbox, Message, MessageRef, Placed, Reach, Receipt, Submit,
+    Draft, EnvelopePage, HeldMail, Hold, Mailbox, MaskedAddress, MaskedState, Message, MessageRef,
+    Placed, Reach, Receipt, Submit,
 };
 
 /// An answer to one request.
@@ -16,6 +17,9 @@ pub enum Response {
 
     /// The mailboxes with their unread counts, where the backend has them.
     Counts(Vec<Mailbox>),
+
+    /// Something about mail changed on the server; it answers no request.
+    MailChanged,
 
     /// A page.
     Envelopes(EnvelopePage),
@@ -46,6 +50,27 @@ pub enum Response {
 
     /// A draft was sent or saved.
     Submitted(Submit, Receipt),
+
+    /// Whether the account has masked addresses.
+    Masks(bool),
+
+    /// The account's masked addresses.
+    MaskedAddresses(Vec<MaskedAddress>),
+
+    /// A masked address was made.
+    MaskedMade(MaskedAddress),
+
+    /// A masked address was changed.
+    MaskedSet(MaskedAddress, MaskedState),
+
+    /// What became of a draft the server was asked to hold until its time.
+    Held(Hold),
+
+    /// The messages the server holds.
+    HeldMail(Vec<HeldMail>),
+
+    /// A message was taken back from the server and is here, unless it was deleted meanwhile.
+    Released(Option<MessageRef>),
 
     /// Attachments were written to these paths.
     Downloaded(Vec<String>, AfterDownload),

@@ -11,6 +11,7 @@ mod lanes;
 mod leftovers;
 mod request;
 mod response;
+mod watch;
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -22,6 +23,7 @@ pub use self::request::{
     AfterDownload, BringBack, Download, Listing, ListingPurpose, MailboxRename, Opening, Request,
 };
 pub use self::response::{Failure, Response, Write};
+use self::watch::Watch;
 pub use crate::mail::Reach;
 use crate::mail::{Accounts, MailClient};
 
@@ -29,6 +31,9 @@ use crate::mail::{Accounts, MailClient};
 pub struct Worker {
     /// Where requests go in.
     lanes: Lanes,
+
+    /// What says when mail arrives.
+    watch: Watch,
 
     /// Where the lanes put their answers.
     outbox: Sender<Answer>,
@@ -69,6 +74,7 @@ impl Worker {
         let (outbox, answers) = mpsc::channel();
         Self {
             lanes: Lanes::open(spec, &outbox),
+            watch: Watch::start(spec, outbox.clone()),
             outbox,
             answers,
             last: Ticket::default(),
@@ -79,6 +85,7 @@ impl Worker {
     /// asked for is still done and answered as the account was before.
     pub fn reopen(&mut self, spec: &AccountSpec) {
         self.lanes = Lanes::open(spec, &self.outbox);
+        self.watch = Watch::start(spec, self.outbox.clone());
     }
 
     /// Queues a request, answering the ticket its answer will carry.

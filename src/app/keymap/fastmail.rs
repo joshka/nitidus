@@ -46,6 +46,8 @@ pub const MESSAGE: &[Binding] = &[
     bind(&[ch('s')], Action::Triage(Triage::ToggleFlag)),
     bind(&[ch('I')], Action::Triage(Triage::MarkRead)),
     bind(&[ch('U')], Action::Triage(Triage::MarkUnread)),
+    bind(&[ch('M')], Action::Triage(Triage::Mute)),
+    bind(&[ctrl('n')], Action::Triage(Triage::MakeRule)),
     bind(&[ch('b')], Action::Triage(Triage::Later)),
     bind(&[ch('a')], Action::Compose(ComposeAction::ReplyAll)),
     bind(&[ch('f')], Action::Compose(ComposeAction::Forward)),

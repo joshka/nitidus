@@ -108,7 +108,7 @@ impl App {
     }
 
     /// Makes a labeling: a label taken off leaves its mailbox at once.
-    fn send_labeling(&mut self, labeling: Labeling) {
+    pub(super) fn send_labeling(&mut self, labeling: Labeling) {
         let Selection { mailbox, ids } = labeling.selection.clone();
         let effect = (labeling.change == FlagChange::Remove)
             .then(|| self.boxes.change(mailbox, ids, Change::Leave));

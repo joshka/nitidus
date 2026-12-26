@@ -96,19 +96,50 @@ impl MailClient {
                 self.submit_threaded(draft, thread, body.path(), submit)
             }
             (ComposeKind::Forward(source), Some(thread)) => {
-                let source = self.locate(source, thread)?;
-                let source = source.context("the message to forward is gone")?;
-                let kind = ComposeKind::Forward(source);
-                let draft = Draft {
-                    kind,
-                    ..draft.clone()
-                };
+                let draft = self.forward_from_where_it_is(draft, source, thread)?;
                 self.submit_directly(&draft, body.path(), submit)
             }
             (_, _) => self.submit_directly(draft, body.path(), submit),
         }?;
         self.after_submit(draft, submit);
         Ok(receipt)
+    }
+
+    /// The message [`Self::submit`] would send, built the same way but sent nowhere.
+    pub(super) fn build(&mut self, draft: &Draft) -> Result<Vec<u8>> {
+        let body = temporary(draft.body.as_bytes())?;
+        match (&draft.kind, &draft.thread) {
+            _ if draft.rsvp.is_some() => self.build_answer(draft, body.path()),
+            (ComposeKind::Reply { .. } | ComposeKind::Draft(_), Some(thread)) => {
+                self.build_threaded(draft, thread, body.path())
+            }
+            (ComposeKind::Forward(source), Some(thread)) => {
+                let draft = self.forward_from_where_it_is(draft, source, thread)?;
+                self.print(&draft.print_argv(utf8(body.path())?))
+            }
+            (_, _) => self.print(&draft.print_argv(utf8(body.path())?)),
+        }
+    }
+
+    /// Runs a command that prints a message it built.
+    fn print(&mut self, argv: &[String]) -> Result<Vec<u8>> {
+        let built = self.run_into(Format::Raw, argv.iter().map(String::as_str))?;
+        built.bytes.context("himalaya built no message")
+    }
+
+    /// The forward `draft` of `source`, found where that is now.
+    fn forward_from_where_it_is(
+        &mut self,
+        draft: &Draft,
+        source: &MessageRef,
+        thread: &Thread,
+    ) -> Result<Draft> {
+        let source = self.locate(source, thread)?;
+        let source = source.context("the message to forward is gone")?;
+        Ok(Draft {
+            kind: ComposeKind::Forward(source),
+            ..draft.clone()
+        })
     }
 
     /// Submits a draft through the one command that builds it.
@@ -127,15 +158,25 @@ impl MailClient {
         body: &Path,
         submit: Submit,
     ) -> Result<Receipt> {
-        let argv = draft.build_argv(utf8(body)?);
-        let built = self.run_into(Format::Raw, argv.iter().map(String::as_str))?;
-        let built = built.bytes.context("himalaya built no message")?;
-        self.submit_built(&thread.head(&built), submit)
+        let built = self.build_threaded(draft, thread, body)?;
+        self.submit_built(&built, submit)
+    }
+
+    /// Builds what [`Self::submit_threaded`] submits.
+    fn build_threaded(&mut self, draft: &Draft, thread: &Thread, body: &Path) -> Result<Vec<u8>> {
+        let built = self.print(&draft.build_argv(utf8(body)?))?;
+        Ok(thread.head(&built))
     }
 
     /// Submits the answer to an invitation: a message with the answer as a calendar part, which is
     /// what the organizer's calendar reads.
     fn submit_answer(&mut self, draft: &Draft, body: &Path, submit: Submit) -> Result<Receipt> {
+        let built = self.build_answer(draft, body)?;
+        self.submit_built(&built, submit)
+    }
+
+    /// Builds what [`Self::submit_answer`] submits.
+    fn build_answer(&mut self, draft: &Draft, body: &Path) -> Result<Vec<u8>> {
         let rsvp = draft.rsvp.as_ref().context("no answer to give")?;
         let own = self.configured_account()?.email;
         let calendar = rsvp.calendar(own.as_deref(), Timestamp::now())?;
@@ -144,12 +185,10 @@ impl MailClient {
         std::fs::write(&file, calendar).context("write the answer")?;
         let mut draft = draft.clone();
         draft.attach.push(file);
-        let argv = draft.build_argv(utf8(body)?);
-        let built = self.run_into(Format::Raw, argv.iter().map(String::as_str))?;
-        let built = built.bytes.context("himalaya built no message")?;
+        let built = self.print(&draft.build_argv(utf8(body)?))?;
         let labeled = labeled_reply(&built)?;
         let thread = draft.thread.unwrap_or_default();
-        self.submit_built(&thread.head(&labeled), submit)
+        Ok(thread.head(&labeled))
     }
 
     /// Sends or saves `message` as it is.
@@ -168,7 +207,7 @@ impl MailClient {
     /// Tidies up behind a draft that was sent or saved: deletes the saved one it replaces, and
     /// flags the message it answers. The draft is safely away, so a failure here is not one of
     /// sending.
-    fn after_submit(&mut self, draft: &Draft, submit: Submit) {
+    pub(super) fn after_submit(&mut self, draft: &Draft, submit: Submit) {
         if let ComposeKind::Draft(saved) = &draft.kind {
             let _ignored = self.delete_messages(&only(saved));
         }
@@ -253,14 +292,14 @@ fn only(message: &MessageRef) -> Selection {
 }
 
 /// `content` in a file that is deleted when dropped.
-fn temporary(content: &[u8]) -> Result<tempfile::NamedTempFile> {
+pub(super) fn temporary(content: &[u8]) -> Result<tempfile::NamedTempFile> {
     let file = tempfile::NamedTempFile::new().context("create a temporary file")?;
     std::fs::write(file.path(), content).context("write a temporary file")?;
     Ok(file)
 }
 
 /// `path` as an argv holds it.
-fn utf8(path: &Path) -> Result<&str> {
+pub(super) fn utf8(path: &Path) -> Result<&str> {
     path.to_str()
         .ok_or_else(|| anyhow!("the temporary path is not UTF-8"))
 }

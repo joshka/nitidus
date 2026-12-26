@@ -54,6 +54,16 @@ pub struct FlagUpdate {
     pub change: FlagChange,
 }
 
+impl FlagUpdate {
+    /// What takes it back.
+    pub fn reversed(&self) -> Self {
+        Self {
+            change: self.change.opposite(),
+            ..self.clone()
+        }
+    }
+}
+
 /// A label put on messages or taken off, a mailbox being a label where messages can be in several.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Labeling {
@@ -69,10 +79,7 @@ impl Labeling {
     pub fn reversed(&self) -> Self {
         Self {
             selection: self.selection.clone(),
-            change: match self.change {
-                FlagChange::Add => FlagChange::Remove,
-                FlagChange::Remove => FlagChange::Add,
-            },
+            change: self.change.opposite(),
         }
     }
 }

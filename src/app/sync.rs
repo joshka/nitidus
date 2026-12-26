@@ -8,12 +8,12 @@ use super::{App, Awaiting};
 use crate::mail::{Envelope, EnvelopePage, Mailbox, PageQuery, Role, Selection};
 use crate::model::{Extent, Query};
 use crate::ui::envelope_list::{Keep, Loading};
-use crate::worker::{Lane, Listing, ListingPurpose, Request, Ticket};
+use crate::worker::{Failure, Lane, Listing, ListingPurpose, Request, Ticket};
 
 impl App {
     /// Lists the open mailbox's first page: at once when nothing is shown yet, else quietly.
     pub(super) fn check_open_mailbox(&mut self) {
-        self.last_check = Instant::now();
+        self.last_check = Some(Instant::now());
         let mailbox = self.mailbox();
         let purpose = if self.boxes.load(&mailbox) {
             ListingPurpose::Check
@@ -30,11 +30,14 @@ impl App {
             .pending
             .iter()
             .any(|pending| pending.lane == Lane::Background);
-        if busy || self.last_check.elapsed() < every {
+        if busy || self.last_check.is_some_and(|last| last.elapsed() < every) {
             return;
         }
         if self.opened.is_none() {
-            self.last_check = Instant::now();
+            self.last_check = Some(Instant::now());
+            if self.open_default_account() {
+                return;
+            }
             self.request("Loading mailboxes", Request::Mailboxes);
             return;
         }
@@ -158,7 +161,7 @@ impl App {
             if !untouched {
                 self.count_arrivals(arrived.len());
             }
-            self.announce(&arrived);
+            self.announce(mailbox, &arrived);
             self.file_arrivals(mailbox, &arrived);
         }
         self.gather_conversation();
@@ -259,6 +262,33 @@ impl App {
         }
     }
 
+    /// Has the empty list say why nothing is in it, when what failed was to fill it.
+    /// Answers whether it does.
+    pub(super) fn explain_empty_list(
+        &mut self,
+        settles: Option<&Awaiting>,
+        failure: &Failure,
+    ) -> bool {
+        let filling = match settles {
+            Some(Awaiting::Listing(listing)) => self.opens_on(listing),
+            _ => failure.action == "list mailboxes" && self.opened.is_none(),
+        };
+        if filling {
+            self.list.trouble = Some(failure.error.clone());
+        }
+        filling
+    }
+
+    /// Whether `listing` was to show the open mailbox, of which there is no copy yet.
+    fn opens_on(&mut self, listing: &Listing) -> bool {
+        let mailbox = &listing.query.mailbox;
+        let first = matches!(
+            listing.purpose,
+            ListingPurpose::Open | ListingPurpose::Check
+        );
+        first && *mailbox == self.mailbox() && !self.boxes.load(mailbox)
+    }
+
     /// Shows the open mailbox or search as it stands, keeping the selection where it is.
     pub(super) fn show_list(&mut self) {
         self.show_list_keeping(Keep::Place);
@@ -282,6 +312,9 @@ impl App {
         };
         let known = self.boxes.load(&mailbox);
         self.list.extent = self.extent(&mailbox);
+        if known {
+            self.list.trouble = None;
+        }
         if known && self.list.loading == Loading::FirstPage {
             self.list.loading = Loading::Idle;
         }
@@ -350,6 +383,7 @@ impl App {
         self.boxes.settle(kept);
         self.show_mailboxes(mailboxes);
         self.count_mailboxes();
+        self.request("Loading mailboxes", Request::Masks);
         self.gather_answers();
         self.restock();
         self.take_on_left_over();

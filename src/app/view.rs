@@ -206,13 +206,20 @@ impl App {
         }
     }
 
-    /// The notice, else the key hints for where keys go now.
+    /// The notice, else the key hints for where keys go now. A long notice covers the lines above
+    /// `area` too.
     fn render_status(&self, frame: &mut Frame<'_>, area: Rect) {
         let hints = self.context().hints();
         let status = self
             .notice
             .as_ref()
             .map_or(Status::Hints(&hints), super::notice::Notice::status);
+        let height = status.height(area.width).min(area.bottom());
+        let area = Rect {
+            y: area.bottom() - height,
+            height,
+            ..area
+        };
         frame.render_widget(status, area);
     }
 
@@ -246,6 +253,8 @@ impl App {
             }
             Some(Overlay::Detach(picker)) => frame.render_widget(picker, area),
             Some(Overlay::Attachment(picker, _)) => frame.render_widget(picker, area),
+            Some(Overlay::Masked(picker)) => frame.render_widget(picker, area),
+            Some(Overlay::MaskedChoice(picker, _)) => frame.render_widget(picker, area),
             Some(Overlay::Scheduled(picker)) => frame.render_widget(picker, area),
             Some(Overlay::When(picker, _)) => frame.render_widget(picker, area),
             Some(Overlay::Prompt(prompt, _)) => frame.render_widget(prompt, area),

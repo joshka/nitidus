@@ -4,9 +4,10 @@
 use anyhow::{Result, bail};
 use himalaya::unified::backend::Backend;
 use himalaya::unified::capability::Resolution;
+use itertools::Itertools as _;
 
 use super::{JmapEmails, MailClient};
-use crate::mail::{FlagChange, Labeling, Placed, Receipt, Selection};
+use crate::mail::{FlagChange, Labeling, Placed, Reach, Receipt, Role, Selection};
 
 impl MailClient {
     /// Sets or clears the keyword a server calls `name`.
@@ -31,7 +32,7 @@ impl MailClient {
     }
 
     /// The backend the ids of this account belong to.
-    fn storage(&self) -> Result<Option<Backend>> {
+    pub(super) fn storage(&self) -> Result<Option<Backend>> {
         let account = &self.session.account;
         let (_, name, config) = self.accounts.resolve(account.name)?;
         Ok(Resolution::of(&name, &config, account.backend).storage)
@@ -63,6 +64,74 @@ impl MailClient {
         let argv = ["jmap", "email", "update", option, mailbox, "--"].into_iter();
         self.run(argv.chain(ids.iter().map(String::as_str)))?;
         Ok(Receipt::default())
+    }
+
+    /// Which of the messages `ids` are in `mailbox` before they are moved there, as the label they
+    /// have.
+    pub fn labeled_already(&mut self, ids: &[String], mailbox: &str) -> Result<Option<Labeling>> {
+        if self.require_labels().is_err() {
+            return Ok(None);
+        }
+        let placed = match self.read_labels(ids) {
+            Err(error) if Reach::of(&error) == Reach::Refused => return Ok(None),
+            placed => placed?.into_iter(),
+        };
+        let ids: Vec<String> = placed
+            .filter(|message| message.is_in(mailbox))
+            .map(|message| message.id)
+            .collect();
+        Ok((!ids.is_empty()).then(|| Labeling {
+            selection: Selection {
+                mailbox: mailbox.to_owned(),
+                ids,
+            },
+            change: FlagChange::Add,
+        }))
+    }
+
+    /// Takes messages just put in the trash out of every other mailbox, answering the labels they
+    /// had.
+    /// They are deleted by now, so a server that refuses this is let be.
+    pub fn leave_all_but_trash(&mut self, ids: &[String]) -> Result<Vec<Labeling>> {
+        if self.require_labels().is_err() {
+            return Ok(Vec::new());
+        }
+        let labelings = self.labels_beside_trash(ids)?;
+        for labeling in &labelings {
+            if let Err(error) = self.label(labeling)
+                && Reach::of(&error) != Reach::Refused
+            {
+                return Err(error);
+            }
+        }
+        Ok(labelings.iter().map(Labeling::reversed).collect())
+    }
+
+    /// What takes those of the messages `ids` that are in the trash out of their other mailboxes.
+    fn labels_beside_trash(&mut self, ids: &[String]) -> Result<Vec<Labeling>> {
+        let mut placed = self.read_labels(ids)?;
+        placed.retain(|message| message.mailboxes.len() > 1);
+        if placed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mailboxes = self.list_mailboxes()?;
+        let trash = mailboxes
+            .iter()
+            .find(|mailbox| mailbox.role() == Role::Trash);
+        let Some(trash) = trash.map(|trash| trash.id.as_str()) else {
+            return Ok(Vec::new());
+        };
+        placed.retain(|message| message.is_in(trash));
+        let each = placed.into_iter().flat_map(|Placed { id, mailboxes }| {
+            let others = mailboxes.into_iter().filter(|mailbox| mailbox != trash);
+            others.map(move |mailbox| (mailbox, id.clone()))
+        });
+        let by_mailbox = each.into_group_map().into_iter();
+        let labelings = by_mailbox.map(|(mailbox, ids)| Labeling {
+            selection: Selection { mailbox, ids },
+            change: FlagChange::Remove,
+        });
+        Ok(labelings.collect())
     }
 
     /// Refuses an account whose messages are each in one mailbox.

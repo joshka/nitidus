@@ -3,8 +3,12 @@
 - Reach mail only through Himalaya's commands, run in-process with an argv nitidus builds, and
   decode their `--json` output. That output is Himalaya's versioned contract; its Rust types are
   not, so nitidus avoids them. The exceptions are the account's address and signature, which no
-  command prints, and `src/mail/accounts.rs`, which opens accounts written in nitidus's settings
-  ([decision 6](../decisions/0006-settings-file.md)).
+  command prints, `src/mail/accounts.rs`, which opens accounts written in nitidus's settings
+  ([decision 6](../decisions/0006-settings-file.md)), and `src/mail/client/push.rs`, which listens
+  for changes, as no command goes on answering. What no command does but the server can goes through
+  `jmap request`, as holding mail and masked addresses do.
+- Don't take a server's word that it can hold mail. Read back when it will send each message, since
+  one that ignores the delay sends it at once.
 - Build an argv one value per element and put `--` before ids and paths, so no value is read as a
   flag or split like a shell line. Pass message bodies through a temporary file, never inline.
 - Let Himalaya build and send messages. Compose, reply, and forward start from its JSON template and

@@ -1,7 +1,7 @@
 //! Geometry helpers shared by components, and the placeholder they show when empty.
 
 use ratatui::prelude::*;
-use ratatui::widgets::Widget;
+use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use super::theme;
 
@@ -47,6 +47,21 @@ impl Widget for Placeholder<'_> {
         Line::styled(self.0, style)
             .centered()
             .render(line(area, area.height / 3), buf);
+    }
+}
+
+/// Why an empty panel couldn't be filled: a heading, then the reason wrapped below it.
+pub struct Trouble<'a>(pub &'a str);
+
+impl Widget for Trouble<'_> {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        let t = theme();
+        let area = area.inner(Margin::new(2, 1));
+        Line::styled("✗ Couldn't load mail", Style::new().fg(t.error)).render(line(area, 0), buf);
+        Paragraph::new(self.0)
+            .style(Style::new().fg(t.fg))
+            .wrap(Wrap { trim: true })
+            .render(below(area, 2), buf);
     }
 }
 

@@ -18,9 +18,9 @@ expression: screen
   ⌕ Later      Messages                                     Mailboxes                                                  ▕
   ⌕ Unread          s f   toggle read / flag                       /   search
   ⌕ Flagged       a d !   archive / delete / spam                  \   search every mailbox
-  ⌕ Files             w   hide until later                         v   save search as a view
+  ⌕ Files           w ~   hide until later / mute                  v   save search as a view
   ⌕ Failing         M X   make a rule / run rules             ctrl-r   refresh
-  ⌕ Last 2 d          u   undo                                 n R D   new / rename / delete
+  ⌕ Last 2 d        u &   undo / redo                          n R D   new / rename / delete
                   m y +   move / copy / label                    A P   switch account / theme
                     x V   mark / mark all                          q   quit
                       *   mark messages like this

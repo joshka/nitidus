@@ -11,7 +11,7 @@ use super::{EnvelopeList, Extent, InView, Loading};
 use crate::mail::Envelope;
 use crate::model::row_parts;
 use crate::ui::dates::Section;
-use crate::ui::layout::{Emphasis, Placeholder, below, cells, line};
+use crate::ui::layout::{Emphasis, Placeholder, Trouble, below, cells, line};
 use crate::ui::movement::Movement;
 use crate::ui::theme;
 
@@ -24,12 +24,7 @@ impl Widget for &mut EnvelopeList {
         buf.set_style(area, t.base(t.bg));
         let body = self.render_title(area, buf);
         if self.envelopes.is_empty() {
-            Placeholder(if self.loading == Loading::FirstPage {
-                "Loading…"
-            } else {
-                "No messages"
-            })
-            .render(body, buf);
+            self.render_empty(body, buf);
             return;
         }
         let layout = self.layout();
@@ -75,6 +70,17 @@ impl Viewport {
 }
 
 impl EnvelopeList {
+    /// What an empty list says in place of rows: why it is empty, as far as is known.
+    fn render_empty(&self, area: Rect, buf: &mut Buffer) {
+        if let Some(trouble) = &self.trouble {
+            Trouble(trouble).render(area, buf);
+        } else if self.loading == Loading::FirstPage {
+            Placeholder("Loading…").render(area, buf);
+        } else {
+            Placeholder("No messages").render(area, buf);
+        }
+    }
+
     /// The header, a slim bar above columns and a line with gaps otherwise; answers what is left.
     fn render_title(&self, area: Rect, buf: &mut Buffer) -> Rect {
         let (header, lines) = if self.columns {
@@ -408,6 +414,26 @@ mod tests {
                 .map(|row| row.trim_end_matches(['▕', ' '])),
             Some("  Older")
         );
+    }
+
+    #[test]
+    fn a_list_that_could_not_be_loaded_says_why_in_full() {
+        let mut list = EnvelopeList::loading("INBOX".into());
+        list.trouble = Some("Parse TOML config `/home/rae/config.toml` error: line 3".into());
+
+        let screen = render(40, 11, |area, buf| list.render(area, buf));
+
+        assert_snapshot!(screen, @"
+
+        INBOX  0
+
+
+        ✗ Couldn't load mail
+
+        Parse TOML config
+        `/home/rae/config.toml` error: line
+        3
+        ");
     }
 
     #[test]

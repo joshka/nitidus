@@ -4,14 +4,15 @@
 use serde_json::{Value, json};
 
 use super::jmap_server::{JmapServer, Keeps};
-use super::{FlagChange, Labeling, MailClient, Mailbox, Placed, Reach, Selection};
+use super::{Change, FlagChange, Labeling, MailClient, Mailbox, Placed, Reach, Selection};
 
 /// An account with an inbox and an archive.
 fn mail(method: &str, arguments: &Value) -> Value {
     match method {
         "Mailbox/get" => json!({
             "accountId": "A", "state": "1", "notFound": [],
-            "list": [mailbox("I", "Inbox", "inbox"), mailbox("R", "Archive", "archive")],
+            "list": [mailbox("I", "Inbox", "inbox"), mailbox("R", "Archive", "archive"),
+                mailbox("T", "Trash", "trash"), mailbox("W", "Work", "none")],
         }),
         "Email/get" => emails(&arguments["ids"]),
         "Email/set" => json!({
@@ -29,6 +30,7 @@ fn emails(ids: &Value) -> Value {
     let all = [
         json!({"id": "moved", "messageId": ["lunch@x.test"], "mailboxIds": {"R": true}}),
         json!({"id": "stayed", "messageId": ["tea@x.test"], "mailboxIds": {"I": true}}),
+        json!({"id": "binned", "messageId": ["bin@x.test"], "mailboxIds": {"T": true, "W": true}}),
         json!({"id": "other", "messageId": ["news@x.test"], "mailboxIds": {"R": true}}),
     ];
     let ids: Vec<&Value> = ids.as_array().into_iter().flatten().collect();
@@ -150,4 +152,61 @@ fn a_message_is_labeled_by_the_mailboxes_it_is_in() {
     assert_eq!(placed, [expected]);
     labeled.expect("labeled");
     assert_eq!(server.called("Email/set"), 1);
+}
+
+#[test]
+fn a_message_moved_where_it_was_already_keeps_that_label_to_put_back() {
+    let server = JmapServer::start(Keeps::Open, mail);
+    let ids = ["moved", "stayed"].map(str::to_owned);
+
+    let label = server.client().labeled_already(&ids, "R");
+
+    let selection = Selection {
+        mailbox: "R".into(),
+        ids: vec!["moved".into()],
+    };
+    let change = FlagChange::Add;
+    assert_eq!(label.expect("asked"), Some(Labeling { selection, change }));
+}
+
+#[test]
+fn a_deleted_message_loses_its_labels_but_not_the_trash() {
+    let server = JmapServer::start(Keeps::Open, mail);
+    let mut client = server.client();
+
+    let ids = ["binned", "stayed"].map(str::to_owned);
+    let labels = client.leave_all_but_trash(&ids).expect("unlabeled");
+
+    let expected = Labeling {
+        selection: Selection {
+            mailbox: "W".into(),
+            ids: vec!["binned".into()],
+        },
+        change: FlagChange::Add,
+    };
+    assert_eq!(labels, [expected]);
+    assert_eq!(server.called("Email/set"), 1);
+}
+
+#[test]
+fn a_change_the_server_pushes_is_heard_and_so_is_its_hanging_up() {
+    let server = JmapServer::start(Keeps::Open, mail);
+    let mut heard = Vec::new();
+
+    let listened = server.client().listen(|change| {
+        heard.extend((change == Change::Mail).then_some(change));
+        true
+    });
+
+    assert_eq!(heard, [Change::Mail]);
+    assert_eq!(Reach::of(&listened.expect_err("the end")), Reach::Lost);
+}
+
+#[test]
+fn listening_ends_when_told_to() {
+    let server = JmapServer::start(Keeps::Open, mail);
+
+    let listened = server.client().listen(|_| false);
+
+    listened.expect("no failure");
 }

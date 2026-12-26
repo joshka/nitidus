@@ -13,9 +13,9 @@ expression: "help.join(\"\\n\")"
        n p  next / prev (reader)
        s f  toggle read / flag
      a d !  archive / delete / spam
-         w  hide until later
+       w ~  hide until later / mute
        M X  make a rule / run rules
-         u  undo
+       u &  undo / redo
      m y +  move / copy / label
        x V  mark / mark all
          *  mark messages like this

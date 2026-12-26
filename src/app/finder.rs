@@ -5,6 +5,7 @@ use ratatui::crossterm::event::KeyEvent;
 
 use super::action::Action;
 use super::go::Target;
+use super::masked::MaskedCommand;
 use super::overlay::Overlay;
 use super::{App, Awaiting, keymap};
 use crate::mail::{Address, ComposeKind, Draft};
@@ -28,6 +29,9 @@ pub enum Found {
 
     /// A search to make.
     Search(String),
+
+    /// Something to do with masked addresses.
+    Masked(MaskedCommand),
 }
 
 impl App {
@@ -37,7 +41,10 @@ impl App {
         let commands = commands.map(|(label, action)| (label, Found::Command(action)));
         let picker = Picker::new(
             "Find a command, mailbox, person or message",
-            commands.chain(self.places()).collect(),
+            commands
+                .chain(self.masked_commands())
+                .chain(self.places())
+                .collect(),
         );
         self.overlay = Some(Overlay::Finder(picker));
     }
@@ -95,6 +102,7 @@ impl App {
                 self.awaiting.insert(ticket, Awaiting::LetterTo(address));
             }
             Found::Search(search) => self.search_for(search),
+            Found::Masked(command) => self.masked_command(command),
         }
     }
 

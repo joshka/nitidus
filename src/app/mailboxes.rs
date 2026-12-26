@@ -106,6 +106,24 @@ impl App {
         ));
     }
 
+    /// Opens the default account if none could be opened at the start and the config can now say
+    /// which it is. Answers whether it did.
+    pub(super) fn open_default_account(&mut self) -> bool {
+        if self.account.is_some() {
+            return false;
+        }
+        let spec = AccountSpec {
+            accounts: self.accounts.clone(),
+            account: None,
+            database: None,
+        };
+        let found = spec.named().account;
+        if let Some(name) = &found {
+            self.switch_account(name);
+        }
+        found.is_some()
+    }
+
     /// Opens account `name` on a fresh worker, starting again from its mailboxes.
     pub(super) fn switch_account(&mut self, name: &str) {
         if name == self.sidebar.account {

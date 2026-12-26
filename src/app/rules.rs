@@ -30,8 +30,12 @@ pub enum MakingRule {
 impl App {
     /// Applies the rules to mail that just arrived in `mailbox`.
     pub(super) fn file_arrivals(&mut self, mailbox: &str, arrived: &[Envelope]) {
+        let (muted, arrived): (Vec<&Envelope>, Vec<&Envelope>) = arrived
+            .iter()
+            .partition(|envelope| self.arrives_muted(mailbox, envelope));
+        self.file_muted(mailbox, &muted);
         let rules = self.settings.rules.clone();
-        let done = self.apply_rules(&rules, mailbox, arrived);
+        let done = self.apply_rules(&rules, mailbox, &arrived);
         if done > 0 {
             self.info(format!(
                 "Rules took care of {done} message{} · u to undo",
@@ -40,16 +44,17 @@ impl App {
         }
     }
 
-    /// Whether a rule takes care of `envelope`.
-    pub(super) fn is_filed(&self, envelope: &Envelope) -> bool {
-        !deeds_for(&self.settings.rules, envelope).is_empty()
+    /// Whether a rule takes care of `envelope`, new in `mailbox`, or its conversation is muted.
+    pub(super) fn is_filed(&self, mailbox: &str, envelope: &Envelope) -> bool {
+        self.arrives_muted(mailbox, envelope)
+            || !deeds_for(&self.settings.rules, envelope).is_empty()
     }
 
     /// Does what `rules` say with `envelopes` of `mailbox`, answering how many they matched.
-    fn apply_rules(&mut self, rules: &[Rule], mailbox: &str, envelopes: &[Envelope]) -> usize {
+    fn apply_rules(&mut self, rules: &[Rule], mailbox: &str, envelopes: &[&Envelope]) -> usize {
         let mut work: Vec<(&Deed, Vec<&Envelope>)> = Vec::new();
         let mut matched = 0;
-        for envelope in envelopes {
+        for &envelope in envelopes {
             let deeds = deeds_for(rules, envelope);
             matched += usize::from(!deeds.is_empty());
             for deed in deeds {
@@ -97,7 +102,7 @@ impl App {
     }
 
     /// Sets `keyword` on those of `messages` that lack it.
-    fn set_by_rule(
+    pub(super) fn set_by_rule(
         &mut self,
         keyword: Keyword,
         mailbox: &str,
@@ -122,7 +127,7 @@ impl App {
     }
 
     /// Moves `messages` to `to`, which the rule calls `name`.
-    fn move_by_rule(
+    pub(super) fn move_by_rule(
         &mut self,
         to: Option<&str>,
         name: &str,
@@ -193,7 +198,7 @@ impl App {
     pub(super) fn run_rules(&mut self, rules: &[Rule]) {
         let mailbox = self.mailbox();
         let listed = self.boxes.visible(&mailbox, None, None);
-        let done = self.apply_rules(rules, &mailbox, &listed);
+        let done = self.apply_rules(rules, &mailbox, &listed.iter().collect::<Vec<_>>());
         self.info(format!(
             "Done with {done} message{} · u to undo",
             plural(done)

@@ -111,6 +111,7 @@ const GLOBAL: &[Binding] = &[
     bind(&[ch('t')], Action::General(General::ToggleSubjects)),
     bind(&[ch('v')], Action::General(General::SaveView)),
     bind(&[ch('u')], Action::General(General::Undo)),
+    bind(&[ch('&')], Action::General(General::Redo)),
     bind(&[ch(':'), ctrl('k')], Action::General(General::Palette)),
     bind(&[ch('P')], Action::General(General::Theme)),
     bind(&[ch('g')], Action::General(General::Go)),
@@ -187,6 +188,7 @@ const MESSAGE: &[Binding] = &[
     bind(&[ch('d')], Action::Triage(Triage::Delete)),
     bind(&[ch('!')], Action::Triage(Triage::Spam)),
     bind(&[ch('w')], Action::Triage(Triage::Later)),
+    bind(&[ch('~')], Action::Triage(Triage::Mute)),
     bind(&[ch('M')], Action::Triage(Triage::MakeRule)),
     bind(&[ch('X')], Action::Triage(Triage::RunRules)),
     bind(&[ch('m')], Action::Triage(Triage::MoveTo)),
@@ -441,8 +443,8 @@ const HELP: &[(&str, &[HelpLine])] = &[
             ),
             (
                 Context::List,
-                &[Action::Triage(Triage::Later)],
-                "hide until later",
+                &[Action::Triage(Triage::Later), Action::Triage(Triage::Mute)],
+                "hide until later / mute",
             ),
             (
                 Context::List,
@@ -452,7 +454,14 @@ const HELP: &[(&str, &[HelpLine])] = &[
                 ],
                 "make a rule / run rules",
             ),
-            (Context::List, &[Action::General(General::Undo)], "undo"),
+            (
+                Context::List,
+                &[
+                    Action::General(General::Undo),
+                    Action::General(General::Redo),
+                ],
+                "undo / redo",
+            ),
             (
                 Context::List,
                 &[
@@ -680,6 +689,10 @@ const COMMANDS: &[(Action, &str)] = &[
     (Action::Triage(Triage::Delete), "Delete"),
     (Action::Triage(Triage::Spam), "Spam or not spam"),
     (Action::Triage(Triage::Later), "Hide until later"),
+    (
+        Action::Triage(Triage::Mute),
+        "Mute or unmute the conversation",
+    ),
     (Action::Triage(Triage::MakeRule), "Make a rule from this"),
     (Action::Triage(Triage::RunRules), "Run the rules here"),
     (Action::Triage(Triage::MoveTo), "Move to a mailbox"),
@@ -733,6 +746,7 @@ const COMMANDS: &[(Action, &str)] = &[
         "One line per message",
     ),
     (Action::General(General::Undo), "Undo"),
+    (Action::General(General::Redo), "Redo"),
     (
         Action::General(General::ToggleBundles),
         "Bundle notifications",

@@ -38,6 +38,7 @@ impl App {
             General::ToggleSubjects => self.toggle_subjects(),
             General::SaveView => self.prompt_save_view(),
             General::Undo => self.undo(),
+            General::Redo => self.redo(),
             General::Palette => self.open_finder(),
             General::Theme => self.open_themes(),
             General::Go => self.open_go(),

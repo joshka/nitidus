@@ -221,6 +221,7 @@ impl Row<'_> {
             (envelope.has_attachment == Some(true), "⎘ ", t.dim),
             (envelope.has(Keyword::Answered), "↩ ", t.dim),
             (envelope.has(Keyword::Flagged), "★ ", t.flagged),
+            (envelope.has(Keyword::Muted), "⊘ ", t.dim),
             (is_put_off(envelope), "◷ ", t.unread),
         ];
         let shown = glyphs.into_iter().filter(|&(shown, _, _)| shown);
