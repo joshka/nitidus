@@ -6,6 +6,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/joshka/nitidus/compare/v0.2.1...v0.3.0) - 2026-12-26
+
+### Added
+
+- [**breaking**] Clear the inbox faster from a local copy; `g` now starts a two-key command, so the
+  top of the list is `gg` ([#123](https://github.com/joshka/nitidus/pull/123))
+- Snooze mail, file it by rules, read conversations ([#124](https://github.com/joshka/nitidus/pull/124))
+- Keep working without a connection ([#125](https://github.com/joshka/nitidus/pull/125))
+- Lay out HTML mail and report spam ([#126](https://github.com/joshka/nitidus/pull/126))
+- Search every mailbox and reply in place ([#127](https://github.com/joshka/nitidus/pull/127))
+- Read accounts from nitidus's own settings ([#128](https://github.com/joshka/nitidus/pull/128))
+- Add labels, invitations, themes and a finder ([#129](https://github.com/joshka/nitidus/pull/129))
+- Use what JMAP servers offer, and mute threads ([#130](https://github.com/joshka/nitidus/pull/130))
+
+### Other
+
+- Show the demo in six recordings on the [site](https://www.joshka.net/nitidus/)
+  ([#122](https://github.com/joshka/nitidus/pull/122), [#131](https://github.com/joshka/nitidus/pull/131))
+- Replace chrono with jiff ([#115](https://github.com/joshka/nitidus/pull/115))
+- Make Cargo wait a week before using new releases ([#108](https://github.com/joshka/nitidus/pull/108))
+- Lint workflows with arbitre ([#117](https://github.com/joshka/nitidus/pull/117))
+- Replace Dependabot with Renovate ([#116](https://github.com/joshka/nitidus/pull/116))
+- Update dependencies
+
 ## [0.2.1](https://github.com/joshka/nitidus/compare/v0.2.0...v0.2.1) - 2026-11-27
 
 ### Other
