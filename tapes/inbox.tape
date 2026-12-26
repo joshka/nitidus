@@ -6,8 +6,8 @@ Sleep 2s
 Type@600ms "jj"
 Wait+Screen "nanoseconds"
 Sleep 2s
-Type "g"
-Wait+Screen "variable cards"
+Type "gg"
+Wait+Screen "Hi Rae"
 Sleep 1s
 Type "f"
 Sleep 2500ms
