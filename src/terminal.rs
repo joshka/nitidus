@@ -1,4 +1,5 @@
-//! The terminal around the app: its background color while nitidus runs.
+//! The terminal around the app: its background color while nitidus runs, what it reports, and the
+//! notifications it shows.
 //!
 //! OSC 11 paints the whole terminal (window padding and any cell nitidus doesn't draw) in the
 //! theme's base color, and OSC 111 restores the user's own on exit or panic.
@@ -9,18 +10,55 @@ use anyhow::Result;
 use ratatui::DefaultTerminal;
 use ratatui::style::Color;
 
+use crate::settings::Mouse;
+
 /// Restores the terminal's own background color.
 const RESET_BACKGROUND: &str = "\x1b]111\x1b\\";
+
+/// Asks to be told when the window comes to the front or leaves it.
+const REPORT_FOCUS: &str = "\x1b[?1004h";
+
+/// Asks for clicks and the wheel, but not for every move of the pointer.
+const REPORT_MOUSE: &str = "\x1b[?1000h\x1b[?1006h";
+
+/// Stops both.
+const REPORT_NOTHING: &str = "\x1b[?1006l\x1b[?1000l\x1b[?1004l";
+
+/// Starts hearing about focus, and about the mouse when it is wanted.
+pub fn listen(mouse: Mouse) {
+    write_escape(REPORT_FOCUS);
+    if mouse == Mouse::On {
+        write_escape(REPORT_MOUSE);
+    }
+}
+
+/// Stops hearing about either, for another program to have the terminal.
+pub fn stop_listening() {
+    write_escape(REPORT_NOTHING);
+}
+
+/// Has the terminal show `text` as a desktop notification (OSC 9), where it can.
+pub fn notify(text: &str) {
+    write_escape(&notification(text));
+}
+
+/// The OSC 9 sequence showing `text`, which comes from mail and so loses its control characters.
+fn notification(text: &str) -> String {
+    let text: String = text.chars().filter(|c| !c.is_control()).collect();
+    format!("\x1b]9;{text}\x1b\\")
+}
 
 /// Runs `app` in the alternate screen with the terminal's background set to `background`.
 pub fn run(background: Color, app: impl FnOnce(&mut DefaultTerminal) -> Result<()>) -> Result<()> {
     write_escape(&set_background(background));
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        stop_listening();
         write_escape(RESET_BACKGROUND);
         hook(info);
     }));
     let result = ratatui::run(app);
+    stop_listening();
     write_escape(RESET_BACKGROUND);
     result
 }
@@ -50,6 +88,13 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+
+    #[test]
+    fn a_subject_cannot_end_the_notification_and_start_another_sequence() {
+        let sequence = notification("Hi\x1b\\\x1b]52;c;ZXZpbA==\x07");
+
+        assert_eq!(sequence, "\x1b]9;Hi\\]52;c;ZXZpbA==\x1b\\");
+    }
 
     #[rstest]
     #[case::rgb(Color::Rgb(0x1a, 0x1b, 0x26), "\x1b]11;#1a1b26\x1b\\")]

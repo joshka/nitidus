@@ -42,7 +42,7 @@ Type "G"
 Sleep 2s
 Type "G"
 Sleep 1500ms
-Type "g"
+Type "gg"
 Sleep 1s
 
 Caption "/: search with the pimdir query language"
@@ -67,24 +67,26 @@ Sleep 800ms
 Type@120ms "arch"
 Sleep 1200ms
 Enter
-Wait+Screen /Moved 3 messages/
+Wait+Screen /Archived [0-9]+ messages/
 Sleep 2s
 
-Caption "c: compose in $EDITOR, a plain file of headers and body"
+Caption "c: say who it goes to, then write in $EDITOR"
 Type "c"
+Wait+Screen /New message to/
+Sleep 500ms
+Type "rae@nitidus.test"
+Sleep 500ms
+Enter
 Wait+Screen /Subject:/
 Sleep 800ms
-Type ":2"
-Enter
-Type "A"
-Type "Rae Field <rae@nitidus.test>"
-Escape
 Type ":5"
 Enter
 Type "A"
 Type "Hello from nitidus"
 Escape
-Type "Go"
+Type ":7"
+Enter
+Type "i"
 Type "Sent through Himalaya 3, from a TUI, to myself."
 Escape
 Sleep 1s

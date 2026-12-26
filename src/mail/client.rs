@@ -20,6 +20,7 @@ use super::{
     ComposeKind, Draft, EnvelopePage, FlagChange, Keyword, Mailbox, Message, MessageRef, PageQuery,
     Receipt, Selection, Submit, Template, Transfer,
 };
+use crate::system;
 
 /// One Himalaya session, kept for the whole run so a network client connects once.
 pub struct MailClient {
@@ -223,10 +224,40 @@ impl MailClient {
     /// The template a draft of `kind` starts from.
     pub fn template(&mut self, kind: &ComposeKind) -> Result<Template> {
         match (kind, template_argv(kind)) {
-            (ComposeKind::Draft(saved), _) => Ok(Template::from_saved(&self.read_source(saved)?)),
-            (_, Some(argv)) => self.run(argv.iter().map(String::as_str))?.decode(),
+            (ComposeKind::Draft(saved), _) => self.saved_draft(saved),
+            (_, Some(argv)) => {
+                let mut template: Template = self.run(argv.iter().map(String::as_str))?.decode()?;
+                template.body.push_str(&self.signature());
+                Ok(template)
+            }
             (_, None) => Err(anyhow!("no template command for {kind:?}")),
         }
+    }
+
+    /// The template a saved draft makes, its attachments written out to go with it again.
+    fn saved_draft(&mut self, saved: &MessageRef) -> Result<Template> {
+        let message = self.read_message(saved)?;
+        let raw = self.read_source(saved)?;
+        let files = if message.attachments().next().is_some() {
+            let dir = system::scratch_dir(&format!("draft-{}", saved.id))?;
+            self.download_attachments(saved, None, &dir)?
+        } else {
+            Vec::new()
+        };
+        let files = files.into_iter().map(PathBuf::from).collect();
+        Ok(Template::from_saved(&message, &raw, files))
+    }
+
+    /// The account's signature under its separator, empty without one. Known once a command has
+    /// opened the account. No command prints it, so this alone is read from Himalaya's own types.
+    fn signature(&self) -> String {
+        let account = self.session.email.as_ref().map(|(account, _)| account);
+        account
+            .and_then(|account| {
+                let signature = account.resolve_signature(None, None)?.trim_end();
+                Some(format!("\n\n{}{signature}\n", account.signature_delim()))
+            })
+            .unwrap_or_default()
     }
 
     /// Sends the draft or saves it to the drafts mailbox; a reopened draft is then deleted, as
@@ -250,10 +281,12 @@ impl MailClient {
         Ok(receipt)
     }
 
-    /// Writes the message's attachments to `dir`, returning the paths written.
+    /// Writes the message's attachments, or `only` one by id, to `dir`, returning the paths
+    /// written.
     pub fn download_attachments(
         &mut self,
         message: &MessageRef,
+        only: Option<&str>,
         dir: &Path,
     ) -> Result<Vec<String>> {
         let dir = dir
@@ -269,7 +302,7 @@ impl MailClient {
             "--",
             &message.id,
         ];
-        let printed = self.run(argv)?;
+        let printed = self.run(argv.into_iter().chain(only))?;
         let mut paths = Vec::new();
         collect_paths(printed.value.as_ref(), &mut paths);
         Ok(paths)

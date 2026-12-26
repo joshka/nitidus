@@ -1,11 +1,19 @@
 //! The floating panel taking keys, what its answer is for, and acting on that answer.
 
+use std::path::PathBuf;
+
+use jiff::Timestamp;
 use ratatui::crossterm::event::KeyEvent;
 
 use super::action::Action;
+use super::recipients::Header;
+use super::rules::MakingRule;
+use super::when::{Choice, Waits};
 use super::{App, keymap};
 use crate::mail::Selection;
-use crate::ui::overlay::{Confirm, Outcome, Picker, Prompt};
+use crate::model::{Query, Rule};
+use crate::ui::overlay::{Confirm, Outcome, Picker, Prompt, Recipients};
+use crate::worker::AfterDownload;
 
 /// A floating panel.
 pub enum Overlay {
@@ -23,6 +31,24 @@ pub enum Overlay {
 
     /// Groups of messages to mark, by id.
     Similar(Picker<Vec<String>>),
+
+    /// Attachments to open or save, by id; `None` for all.
+    Attachment(Picker<Option<String>>, AfterDownload),
+
+    /// A rule being made.
+    Rule(MakingRule),
+
+    /// Drafts waiting to be sent, by errand.
+    Scheduled(Picker<i64>),
+
+    /// The addresses of a draft's header, being typed.
+    Recipients(Recipients, Header),
+
+    /// An attachment to take off the draft.
+    Detach(Picker<PathBuf>),
+
+    /// Times to pick from.
+    When(Picker<Choice>, Waits),
 
     /// A line of text to type.
     Prompt(Prompt, PromptFor),
@@ -52,8 +78,14 @@ pub enum PickFor {
 
 /// What typed text is for.
 pub enum PromptFor {
-    /// A search of the open mailbox.
-    Search,
+    /// A search of the open mailbox, which showed the results of this one before.
+    Search(Option<Query>),
+
+    /// Text to find in the message.
+    Find,
+
+    /// A time.
+    When(Waits),
 
     /// The name to save the active search under.
     SaveView,
@@ -79,6 +111,12 @@ pub enum ConfirmFor {
     /// Opening this unsubscribe page.
     Unsubscribe(String),
 
+    /// Running these rules on the open mailbox.
+    RunRules(Vec<Rule>),
+
+    /// Sending a draft that speaks of an attachment it doesn't have, at a time or now.
+    Unattached(Option<Timestamp>),
+
     /// Throwing the draft away.
     Discard,
 }
@@ -92,6 +130,12 @@ impl App {
             Overlay::Palette(picker) => self.on_palette_key(picker, key),
             Overlay::Go => self.on_go_key(key),
             Overlay::Similar(picker) => self.on_similar_key(picker, key),
+            Overlay::Attachment(picker, then) => self.on_attachment_key(picker, then, key),
+            Overlay::Rule(making) => self.on_rule_key(making, key),
+            Overlay::Scheduled(picker) => self.on_scheduled_key(picker, key),
+            Overlay::Recipients(field, header) => self.on_recipients_key(field, header, key),
+            Overlay::Detach(picker) => self.on_detach_key(picker, key),
+            Overlay::When(picker, waits) => self.on_when_key(picker, waits, key),
             Overlay::Prompt(prompt, purpose) => self.on_prompt_key(prompt, purpose, key),
             Overlay::Confirm(confirm, purpose) => self.on_confirm_key(confirm, purpose, key),
         }
@@ -130,11 +174,31 @@ impl App {
         }
     }
 
+    /// A key for the picker of drafts waiting to be sent.
+    fn on_scheduled_key(&mut self, mut picker: Picker<i64>, key: KeyEvent) {
+        match picker.handle(key) {
+            Outcome::Open => self.overlay = Some(Overlay::Scheduled(picker)),
+            Outcome::Cancelled => {}
+            Outcome::Done(id) => self.undo_errand(id),
+        }
+    }
+
     /// A key for the prompt.
     fn on_prompt_key(&mut self, mut prompt: Prompt, purpose: PromptFor, key: KeyEvent) {
         match prompt.handle(key) {
-            Outcome::Open => self.overlay = Some(Overlay::Prompt(prompt, purpose)),
-            Outcome::Cancelled => {}
+            Outcome::Open => {
+                let search = matches!(purpose, PromptFor::Search(_));
+                let search = search.then(|| prompt.text().to_owned());
+                self.overlay = Some(Overlay::Prompt(prompt, purpose));
+                if let Some(text) = search {
+                    self.preview_search(&text);
+                }
+            }
+            Outcome::Cancelled => {
+                if let PromptFor::Search(before) = purpose {
+                    self.end_preview(before);
+                }
+            }
             Outcome::Done(text) => self.prompted(purpose, text),
         }
     }
@@ -161,7 +225,9 @@ impl App {
     /// Acts on typed text.
     fn prompted(&mut self, purpose: PromptFor, text: String) {
         match purpose {
-            PromptFor::Search => self.search_for(text),
+            PromptFor::Search(_) => self.search_for(text),
+            PromptFor::Find => self.reader.find(&text),
+            PromptFor::When(waits) => self.when_typed(waits, &text),
             PromptFor::SaveView => self.save_view(&text),
             PromptFor::CreateMailbox => self.create_mailbox(text),
             PromptFor::RenameMailbox(mailbox) => self.rename_mailbox(mailbox, text),
@@ -174,7 +240,9 @@ impl App {
         match purpose {
             ConfirmFor::DeleteForever(selection) => self.send_delete(&selection),
             ConfirmFor::DeleteMailbox(mailbox) => self.delete_mailbox(mailbox),
-            ConfirmFor::Unsubscribe(link) => self.open_target(&link),
+            ConfirmFor::Unsubscribe(link) => self.unsubscribe(&link),
+            ConfirmFor::RunRules(rules) => self.run_rules(&rules),
+            ConfirmFor::Unattached(when) => self.send_checked(when),
             ConfirmFor::Discard => self.discard_draft(),
         }
     }

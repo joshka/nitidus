@@ -164,6 +164,9 @@ fn headers(letter: &Letter<'_>, now: &ZonedDateTime) -> String {
         lines.push(format!("In-Reply-To: <{parent}@nitidus.test>"));
         lines.push(format!("References: <{parent}@nitidus.test>"));
     }
+    if let Some(ways) = fake.unsubscribe {
+        lines.push(format!("List-Unsubscribe: {ways}"));
+    }
     format!("{}\r\n", lines.join("\r\n"))
 }
 

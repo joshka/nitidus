@@ -9,26 +9,26 @@ expression: screen
   ↓ INBOX        home G   first / last (also g g)                r R   reply / reply all                               ▕
   ✎ Drafts      tab h l   switch pane                              F   forward                                         ▕
   ↑ Sent          enter   open                                     e   edit draft                                      ▕
-  ▤ Archive           g   go to…                                                                            grounds    ▕
-  ✕ Trash             :   find a command                    Read                                                       ▕
-                      i   one message at a time                  o S   open / save attachments              Rust       ▕
-  VIEWS             esc   back / clear                           L B   links / open in browser                         ▕
-                    n p   next / prev (reader)                   1 9   first … ninth link                              ▕
-  ⌕ Unread                                                       . U   copy code or open page / unsubscri              ▕
-  ⌕ Flagged    Messages                                            H   message source                                  ▕
-  ⌕ Files           s f   toggle read / flag
-  ⌕ Failing         a d   archive / delete                  Mailboxes
-  ⌕ Last 2 d          u   undo                                     /   search
-                    m y   move / copy to…                          v   save search as a view
-                    x V   mark / mark all                     ctrl-r   refresh
-                      *   mark messages like this              n R D   new / rename / delete
-                      T   thread view                              A   switch account
-                      C   compact rows                             q   quit
-                      W   reader below / beside
+  ▤ Archive           g   go to…                                   O   waiting to be sent                   grounds    ▕
+  ✕ Trash             :   find a command                                                                               ▕
+                      i   one message at a time             Read                                            Rust       ▕
+  VIEWS             esc   back / clear                           o S   open / save attachments                         ▕
+                    n p   next / prev (reader)                     E   whole conversation                              ▕
+  ⌕ Later                                                     ctrl-f   find in the message                             ▕
+  ⌕ Unread     Messages                                          L B   links / open in browser                         ▕
+  ⌕ Flagged         s f   toggle read / flag                     1 9   first … ninth link
+  ⌕ Files           a d   archive / delete                       . U   copy code or open page / unsubscri
+  ⌕ Failing           w   hide until later                         H   message source
+  ⌕ Last 2 d        M X   make a rule / run rules
+                      u   undo                              Mailboxes
+                    m y   move / copy to…                          /   search
+                    x V   mark / mark all                          v   save search as a view
+                      *   mark messages like this             ctrl-r   refresh
+                      T   thread view                          n R D   new / rename / delete
+                      C   compact rows                             A   switch account
+                      W   reader below / beside                    q   quit
                       t   tidy / full subjects
                       z   unfold / fold bundle
-                      b   bundle notifications
+  ● demo              b   bundle notifications
 
-  ● demo
-                         ┃ Do we need a new card type for this?
-  j/k  move   c  compose   r  reply   x  mark   a  archive   d  delete   m  move   /  search   ?  help
+  j/k  move   c  compose   r  reply   x  mark   a  archive   d  delete   w  later   m  move   /  search   ?  help

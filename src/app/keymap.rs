@@ -1,6 +1,10 @@
 //! Which key does what, as tables. Key dispatch, the status bar's hints and the help sheet all
 //! read these tables, so a binding changes in one place.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+use anyhow::{Context as _, Result, bail};
 use itertools::Itertools as _;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -8,6 +12,7 @@ use super::action::{
     Action, ComposeAction, DraftAction, FocusMove, General, ListAction, MailboxAction, ReadAction,
     Triage,
 };
+use crate::settings::Keys;
 use crate::ui::help::HelpSection;
 use crate::ui::movement::Movement;
 
@@ -78,6 +83,12 @@ pub enum Context {
     Draft,
 }
 
+// Per thread, as only the screen's thread reads keys and tests must not share them.
+thread_local! {
+    /// The user's own keys, tried before the tables.
+    static CUSTOM: RefCell<Vec<(Key, Action)>> = const { RefCell::new(Vec::new()) };
+}
+
 /// Keys that work in every pane.
 const GLOBAL: &[Binding] = &[
     bind(&[ch('q')], Action::General(General::Quit)),
@@ -98,6 +109,7 @@ const GLOBAL: &[Binding] = &[
     bind(&[ch('z')], Action::General(General::ToggleFold)),
     bind(&[named(KeyCode::Esc)], Action::General(General::Back)),
     bind(&[ch('c')], Action::Compose(ComposeAction::New)),
+    bind(&[ch('O')], Action::Compose(ComposeAction::Scheduled)),
 ];
 
 /// Moving selections and focus, in every pane.
@@ -161,6 +173,9 @@ const MESSAGE: &[Binding] = &[
     bind(&[ch('f')], Action::Triage(Triage::ToggleFlag)),
     bind(&[ch('a')], Action::Triage(Triage::Archive)),
     bind(&[ch('d')], Action::Triage(Triage::Delete)),
+    bind(&[ch('w')], Action::Triage(Triage::Later)),
+    bind(&[ch('M')], Action::Triage(Triage::MakeRule)),
+    bind(&[ch('X')], Action::Triage(Triage::RunRules)),
     bind(&[ch('m')], Action::Triage(Triage::MoveTo)),
     bind(&[ch('y')], Action::Triage(Triage::CopyTo)),
     bind(&[ch('r')], Action::Compose(ComposeAction::Reply)),
@@ -183,17 +198,24 @@ const MESSAGE: &[Binding] = &[
     bind(&[ch('9')], Action::Read(ReadAction::Link(9))),
     bind(&[ch('B')], Action::Read(ReadAction::Browser)),
     bind(&[ch('H')], Action::Read(ReadAction::Source)),
+    bind(&[ctrl('f')], Action::Read(ReadAction::Find)),
+    bind(&[ch('E')], Action::Read(ReadAction::Conversation)),
 ];
 
 /// Keys of the draft review screen; nothing else applies there.
 const DRAFT: &[Binding] = &[
     bind(&[ch('s'), ch('y')], Action::Draft(DraftAction::Send)),
+    bind(&[ch('w')], Action::Draft(DraftAction::SendLater)),
     bind(&[ch('d')], Action::Draft(DraftAction::Save)),
     bind(
         &[ch('e'), named(KeyCode::Enter)],
         Action::Draft(DraftAction::Edit),
     ),
     bind(&[ch('a')], Action::Draft(DraftAction::Attach)),
+    bind(&[ch('A')], Action::Draft(DraftAction::Detach)),
+    bind(&[ch('t')], Action::Draft(DraftAction::To)),
+    bind(&[ch('c')], Action::Draft(DraftAction::Cc)),
+    bind(&[ch('b')], Action::Draft(DraftAction::Bcc)),
     bind(
         &[ch('x'), ch('q'), named(KeyCode::Esc)],
         Action::Draft(DraftAction::Discard),
@@ -233,6 +255,7 @@ const LIST_HINTS: &[Hint] = &[
     (&[Action::List(ListAction::ToggleMark)], "mark"),
     (&[Action::Triage(Triage::Archive)], "archive"),
     (&[Action::Triage(Triage::Delete)], "delete"),
+    (&[Action::Triage(Triage::Later)], "later"),
     (&[Action::Triage(Triage::MoveTo)], "move"),
     (&[Action::General(General::Search)], "search"),
     (&[Action::General(General::Help)], "help"),
@@ -268,7 +291,8 @@ const READER_HINTS: &[Hint] = &[
     (&[Action::Compose(ComposeAction::Forward)], "forward"),
     (&[Action::Read(ReadAction::OpenAttachments)], "open file"),
     (&[Action::Read(ReadAction::Links)], "links"),
-    (&[Action::Read(ReadAction::Source)], "source"),
+    (&[Action::Read(ReadAction::Conversation)], "conversation"),
+    (&[Action::Read(ReadAction::Find)], "find"),
     (&[Action::General(General::Help)], "help"),
 ];
 
@@ -301,8 +325,13 @@ const ONE_BY_ONE_HINTS: &[Hint] = &[
 /// Hints on the draft review screen.
 const DRAFT_HINTS: &[Hint] = &[
     (&[Action::Draft(DraftAction::Send)], "send"),
+    (&[Action::Draft(DraftAction::SendLater)], "send later"),
     (&[Action::Draft(DraftAction::Edit)], "edit"),
+    (&[Action::Draft(DraftAction::To)], "to"),
+    (&[Action::Draft(DraftAction::Cc)], "cc"),
+    (&[Action::Draft(DraftAction::Bcc)], "bcc"),
     (&[Action::Draft(DraftAction::Attach)], "attach"),
+    (&[Action::Draft(DraftAction::Detach)], "detach"),
     (&[Action::Draft(DraftAction::Save)], "save draft"),
     (&[Action::Draft(DraftAction::Discard)], "discard"),
 ];
@@ -379,6 +408,19 @@ const HELP: &[(&str, &[HelpLine])] = &[
                     Action::Triage(Triage::Delete),
                 ],
                 "archive / delete",
+            ),
+            (
+                Context::List,
+                &[Action::Triage(Triage::Later)],
+                "hide until later",
+            ),
+            (
+                Context::List,
+                &[
+                    Action::Triage(Triage::MakeRule),
+                    Action::Triage(Triage::RunRules),
+                ],
+                "make a rule / run rules",
             ),
             (Context::List, &[Action::General(General::Undo)], "undo"),
             (
@@ -460,6 +502,11 @@ const HELP: &[(&str, &[HelpLine])] = &[
                 &[Action::Compose(ComposeAction::EditDraft)],
                 "edit draft",
             ),
+            (
+                Context::List,
+                &[Action::Compose(ComposeAction::Scheduled)],
+                "waiting to be sent",
+            ),
         ],
     ),
     (
@@ -472,6 +519,16 @@ const HELP: &[(&str, &[HelpLine])] = &[
                     Action::Read(ReadAction::SaveAttachments),
                 ],
                 "open / save attachments",
+            ),
+            (
+                Context::List,
+                &[Action::Read(ReadAction::Conversation)],
+                "whole conversation",
+            ),
+            (
+                Context::List,
+                &[Action::Read(ReadAction::Find)],
+                "find in the message",
             ),
             (
                 Context::List,
@@ -547,8 +604,15 @@ const COMMANDS: &[(Action, &str)] = &[
     ),
     (Action::Compose(ComposeAction::Forward), "Forward"),
     (Action::Compose(ComposeAction::EditDraft), "Edit this draft"),
+    (
+        Action::Compose(ComposeAction::Scheduled),
+        "Messages waiting to be sent",
+    ),
     (Action::Triage(Triage::Archive), "Archive"),
     (Action::Triage(Triage::Delete), "Delete"),
+    (Action::Triage(Triage::Later), "Hide until later"),
+    (Action::Triage(Triage::MakeRule), "Make a rule from this"),
+    (Action::Triage(Triage::RunRules), "Run the rules here"),
     (Action::Triage(Triage::MoveTo), "Move to a mailbox"),
     (Action::Triage(Triage::CopyTo), "Copy to a mailbox"),
     (Action::Triage(Triage::ToggleSeen), "Mark read or unread"),
@@ -566,6 +630,11 @@ const COMMANDS: &[(Action, &str)] = &[
     ),
     (Action::Read(ReadAction::Browser), "Open in the browser"),
     (Action::Read(ReadAction::Source), "Show the message source"),
+    (Action::Read(ReadAction::Find), "Find in this message"),
+    (
+        Action::Read(ReadAction::Conversation),
+        "Show the whole conversation",
+    ),
     (Action::General(General::Search), "Search this mailbox"),
     (Action::General(General::Refresh), "Refresh"),
     (Action::General(General::ToggleThreads), "Group by thread"),
@@ -621,6 +690,24 @@ const COMMANDS: &[(Action, &str)] = &[
     (Action::General(General::Quit), "Quit"),
 ];
 
+/// Binds the user's own `keys`, each to the command it names, in place of any bound before. Nothing
+/// changes when one of them can't be read.
+pub fn customize(keys: &BTreeMap<String, Keys>) -> Result<()> {
+    let mut custom = Vec::new();
+    for (command, keys) in keys {
+        let named = |(_, name): &&(Action, &str)| name.to_lowercase().replace(' ', "-") == *command;
+        let Some(&(action, _)) = COMMANDS.iter().find(named) else {
+            bail!("no command is called {command:?}; `:` lists them, write dashes for spaces");
+        };
+        for name in keys.names() {
+            let key = Key::parse(name).with_context(|| format!("the key for {command}"))?;
+            custom.push((key, action));
+        }
+    }
+    CUSTOM.set(custom);
+    Ok(())
+}
+
 /// The palette's choices: each command with its key, where it has one outside its own pane.
 pub fn commands() -> Vec<(String, Action)> {
     let key = |action: Action| {
@@ -650,6 +737,12 @@ impl Context {
     /// The action `event` stands for here.
     pub fn action(self, event: KeyEvent) -> Option<Action> {
         let pressed = Key::of(event);
+        if let Some(action) = self
+            .custom()
+            .find_map(|(key, action)| (key == pressed).then_some(action))
+        {
+            return Some(action);
+        }
         let mut bindings = self.tables().iter().flat_map(|table| table.iter());
         bindings
             .find(|binding| binding.keys.contains(&pressed))
@@ -680,10 +773,22 @@ impl Context {
 
     /// The first key bound to `action` here.
     fn first_key(self, action: Action) -> Option<Key> {
+        let mine = |(key, bound)| (bound == action).then_some(key);
+        if let Some(key) = self.custom().find_map(mine) {
+            return Some(key);
+        }
         let mut bindings = self.tables().iter().flat_map(|table| table.iter());
-        bindings
+        let mut keys = bindings
             .find(|binding| binding.action == action)
-            .and_then(|binding| binding.keys.first().copied())
+            .into_iter()
+            .flat_map(|binding| binding.keys.iter().copied());
+        keys.find(|key| self.custom().all(|(taken, _)| taken != *key))
+    }
+
+    /// The user's own keys here. The draft screen keeps to its own.
+    fn custom(self) -> impl Iterator<Item = (Key, Action)> {
+        let custom = CUSTOM.with_borrow(Clone::clone);
+        custom.into_iter().filter(move |_| self != Self::Draft)
     }
 }
 
@@ -707,6 +812,23 @@ impl Key {
             code: event.code,
             ctrl: event.modifiers.contains(KeyModifiers::CONTROL),
         }
+    }
+
+    /// The key `name` stands for, written as hints and help write it.
+    fn parse(name: &str) -> Result<Self> {
+        let (ctrl, bare) = name
+            .strip_prefix("ctrl-")
+            .map_or((false, name), |bare| (true, bare));
+        let mut chars = bare.chars();
+        let code = match (bare, chars.next(), chars.next()) {
+            ("space", ..) => KeyCode::Char(' '),
+            ("enter", ..) => KeyCode::Enter,
+            ("tab", ..) => KeyCode::Tab,
+            ("backspace", ..) => KeyCode::Backspace,
+            (_, Some(c), None) => KeyCode::Char(c),
+            _ => bail!("{name:?} is not a key; write x, X, ctrl-x, space, enter, tab or backspace"),
+        };
+        Ok(Self { code, ctrl })
     }
 
     /// The key as hints and help write it.
@@ -737,6 +859,38 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+
+    /// Binds `keys` from TOML text.
+    fn customized(keys: &str) -> Result<()> {
+        customize(&toml::from_str(keys).expect("a table of keys"))
+    }
+
+    #[test]
+    fn the_users_key_wins_and_hints_show_it() {
+        customized("archive = \"e\"\nquit = [\"ctrl-q\", \"Q\"]").expect("keys");
+
+        let pressed = Context::List.action(KeyEvent::from(KeyCode::Char('e')));
+
+        assert_eq!(pressed, Some(Action::Triage(Triage::Archive)));
+        let keys = |action| Context::List.keys_for(&[action], "");
+        assert_eq!(keys(Action::Triage(Triage::Archive)), "e");
+        assert_eq!(keys(Action::General(General::Quit)), "ctrl-q");
+        assert_eq!(keys(Action::Compose(ComposeAction::EditDraft)), "");
+    }
+
+    #[rstest]
+    #[case::command("not-a-command = \"e\"", "no command is called")]
+    #[case::key("archive = \"hyper-e\"", "the key for archive")]
+    fn a_mistake_in_the_keys_is_named(#[case] keys: &str, #[case] said: &str) {
+        let error = customized(keys).expect_err("a refusal");
+
+        assert!(format!("{error:#}").contains(said), "{error:#}");
+    }
+
+    #[test]
+    fn every_command_has_a_name_of_its_own() {
+        assert!(COMMANDS.iter().map(|(_, name)| name).all_unique());
+    }
 
     #[test]
     fn a_pane_key_wins_over_a_shared_one() {

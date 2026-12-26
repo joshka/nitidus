@@ -7,12 +7,15 @@
 
 use jiff::{SignedDuration, Timestamp};
 
+use super::overlay::Overlay;
 use super::triage::plural;
 use super::{App, Awaiting};
 use crate::mail::{Draft, Envelope, FlagChange, Role, Selection, Submit, Transfer};
 use crate::model::{Change, EffectId};
 use crate::store::{Entry, Errand};
 use crate::ui::composer::Composer;
+use crate::ui::dates;
+use crate::ui::overlay::Picker;
 use crate::worker::{BringBack, FlagUpdate, Request, Ticket};
 
 /// The most steps undo goes back.
@@ -72,6 +75,23 @@ pub enum Undo {
 
     /// A flag change, as the update that reverses it.
     Flag(FlagUpdate),
+
+    /// Several steps done as one.
+    Several(Vec<Self>),
+
+    /// Messages hidden or shown again, and until when each was hidden before.
+    Snooze(Vec<(String, Option<Timestamp>)>),
+}
+
+impl Undo {
+    /// The errands it takes back.
+    fn errands(&self) -> Vec<i64> {
+        match self {
+            Self::Errand(id) => vec![*id],
+            Self::Several(steps) => steps.iter().flat_map(Self::errands).collect(),
+            Self::Flag(_) | Self::Snooze(_) => Vec::new(),
+        }
+    }
 }
 
 impl Outbox {
@@ -79,12 +99,13 @@ impl Outbox {
     pub fn remember(&mut self, step: Undo) {
         self.history.push(step);
         let forget = self.history.len().saturating_sub(MAX_HISTORY);
-        for step in self.history.drain(..forget) {
-            if let Undo::Errand(id) = step {
-                self.errands
-                    .retain(|errand| errand.id != id || errand.state != State::Done);
-            }
-        }
+        let forgotten: Vec<i64> = self
+            .history
+            .drain(..forget)
+            .flat_map(|step| step.errands())
+            .collect();
+        self.errands
+            .retain(|errand| errand.state != State::Done || !forgotten.contains(&errand.id));
     }
 
     /// Whether `envelope` is one an undo was moving back, which it now has.
@@ -99,11 +120,25 @@ impl Outbox {
     fn get_mut(&mut self, id: i64) -> Option<&mut Outgoing> {
         self.errands.iter_mut().find(|errand| errand.id == id)
     }
-}
 
+    /// The drafts waiting to be sent, with their numbers and times, soonest first.
+    pub fn scheduled(&self) -> Vec<(i64, &Draft, Timestamp)> {
+        let mut waiting: Vec<_> = self
+            .errands
+            .iter()
+            .filter(|errand| errand.state == State::Waiting)
+            .filter_map(|errand| match &errand.errand {
+                Errand::Send(draft) => Some((errand.id, &**draft, errand.due)),
+                Errand::Move { .. } | Errand::Delete { .. } => None,
+            })
+            .collect();
+        waiting.sort_by_key(|&(.., due)| due);
+        waiting
+    }
+}
 impl App {
     /// How long an errand waits before it goes out.
-    fn grace(&self) -> SignedDuration {
+    pub(super) fn grace(&self) -> SignedDuration {
         SignedDuration::from_secs(i64::from(self.settings.undo.seconds))
     }
 
@@ -152,8 +187,43 @@ impl App {
         self.info(format!("Sending in {seconds} seconds · u to undo"));
     }
 
-    /// Writes an errand down and queues it.
+    /// Sends `draft` at `due`, or when nitidus next runs after that.
+    pub(super) fn send_later(&mut self, draft: Box<Draft>, due: Timestamp) {
+        self.queue(Errand::Send(draft), None, due);
+        let when = dates::moment(due);
+        self.info(format!("Will send {when}, while nitidus is running"));
+    }
+
+    /// Lists the drafts waiting to be sent; picking one stops it and opens it again.
+    pub(super) fn pick_scheduled(&mut self) {
+        let scheduled = self.outbox.scheduled().into_iter();
+        let items: Vec<_> = scheduled
+            .map(|(id, draft, due)| {
+                let when = dates::moment(due);
+                (format!("{when:<17}{}", draft.subject), id)
+            })
+            .collect();
+        if items.is_empty() {
+            self.info("Nothing is waiting to be sent");
+        } else {
+            let picker = Picker::new("Waiting to be sent · enter reopens", items);
+            self.overlay = Some(Overlay::Scheduled(picker));
+        }
+    }
+
+    /// Queues an errand that undo takes back.
     fn queue(&mut self, errand: Errand, effect: Option<EffectId>, due: Timestamp) {
+        let id = self.add_errand(errand, effect, due);
+        self.outbox.remember(Undo::Errand(id));
+    }
+
+    /// Writes an errand down for `due`, answering its number.
+    pub(super) fn add_errand(
+        &mut self,
+        errand: Errand,
+        effect: Option<EffectId>,
+        due: Timestamp,
+    ) -> i64 {
         let written = self.boxes.store.journal(&errand, due);
         let id = self.boxes.settle(written).unwrap_or_else(|| {
             self.outbox.unwritten -= 1;
@@ -166,7 +236,7 @@ impl App {
             due,
             state: State::Waiting,
         });
-        self.outbox.remember(Undo::Errand(id));
+        id
     }
 
     /// Sends the errands whose wait is over.
@@ -260,6 +330,7 @@ impl App {
             self.request("Saving draft", Request::Submit(draft, Submit::SaveDraft));
         } else {
             self.drafting.reopen(Composer::new(*draft));
+            self.keep_draft();
         }
     }
 
@@ -267,8 +338,20 @@ impl App {
     pub(super) fn undo(&mut self) {
         match self.outbox.history.pop() {
             None => self.info("Nothing to undo"),
-            Some(Undo::Flag(update)) => self.reverse_flag(update),
-            Some(Undo::Errand(id)) => self.undo_errand(id),
+            Some(step) => self.take_back(step),
+        }
+    }
+
+    /// Takes back one step.
+    fn take_back(&mut self, step: Undo) {
+        match step {
+            Undo::Flag(update) => self.reverse_flag(update),
+            Undo::Snooze(before) => self.reverse_snooze(before),
+            Undo::Errand(id) => self.undo_errand(id),
+            Undo::Several(steps) => steps
+                .into_iter()
+                .rev()
+                .for_each(|step| self.take_back(step)),
         }
     }
 
@@ -297,6 +380,7 @@ impl App {
         match outgoing.errand {
             Errand::Send(draft) => {
                 self.drafting.reopen(Composer::new(*draft));
+                self.keep_draft();
                 self.info("Not sent; the draft is open again");
             }
             Errand::Move { transfer, .. } => self.put_back(&transfer.from),
@@ -530,6 +614,27 @@ mod tests {
         let app = crash(app);
 
         assert_eq!(waiting(&app), 1);
+    }
+
+    #[test]
+    fn a_draft_for_later_outlives_quitting_and_can_be_taken_back() {
+        let (_dir, mut app) = app();
+        app.compose(ComposeAction::New);
+        settle(&mut app);
+        let draft = app.drafting.composer().expect("a draft").draft.clone();
+        app.drafting = Drafting::default();
+        app.send_later(
+            Box::new(draft),
+            Timestamp::now() + SignedDuration::from_hours(48),
+        );
+        app.finish_writes();
+
+        let mut app = crash(app);
+        let (id, ..) = app.outbox.scheduled()[0];
+        app.undo_errand(id);
+
+        assert!(app.drafting.is_open());
+        assert_eq!(app.outbox.scheduled().len(), 0);
     }
 
     #[test]

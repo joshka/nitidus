@@ -10,6 +10,9 @@ const WEEKDAY_WITHIN: SignedDuration = SignedDuration::from_hours(6 * 24);
 /// How old a message is, as the list's date bands group it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
+    /// Still to come: hidden messages, by when they return.
+    Upcoming,
+
     /// Sent today.
     Today,
 
@@ -37,7 +40,8 @@ impl Section {
         };
         let age = ZonedDateTime::now().date() - local(date).date();
         match age.get_days() {
-            ..=0 => Self::Today,
+            ..0 => Self::Upcoming,
+            0 => Self::Today,
             1 => Self::Yesterday,
             2..=6 => Self::ThisWeek,
             7..=30 => Self::ThisMonth,
@@ -48,6 +52,7 @@ impl Section {
     /// The band's label.
     pub fn label(self) -> &'static str {
         match self {
+            Self::Upcoming => "Coming up",
             Self::Today => "Today",
             Self::Yesterday => "Yesterday",
             Self::ThisWeek => "This week",
@@ -83,6 +88,11 @@ pub fn long(raw: &str) -> String {
         .or_else(|_| rfc2822::parse(raw).map(|date| date.timestamp()));
     let format = |date| local(date).strftime("%a, %e %b %Y  %H:%M").to_string();
     parsed.map_or_else(|_| raw.to_owned(), format)
+}
+
+/// A time to come, as said when something is put off until then.
+pub fn moment(when: Timestamp) -> String {
+    local(when).strftime("%a %-d %b %H:%M").to_string()
 }
 
 /// `date` in the system's time zone.

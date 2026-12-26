@@ -11,7 +11,10 @@ use io_pimdir::search::query::{
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use crate::mail::{Address, Envelope};
+use crate::mail::{Address, Envelope, HIDDEN};
+
+/// How a search asks for the messages hidden until later, which only nitidus knows.
+const LATER: &str = "is:later";
 
 /// A parsed search.
 #[derive(Clone, Debug)]
@@ -30,7 +33,8 @@ impl Query {
     ///
     /// When it isn't a search, with what the parser stumbled on.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let parsed = PimdirQuery::parse(text).map_err(|error| error.message)?;
+        let asked = text.replace(LATER, &format!("tag:{HIDDEN}"));
+        let parsed = PimdirQuery::parse(&asked).map_err(|error| error.message)?;
         Ok(Self {
             text: text.to_owned(),
             parsed,
@@ -50,9 +54,29 @@ impl Query {
             .all(|(term, _)| is_local(&term.predicate))
     }
 
-    /// Whether it holds for `envelope` now.
+    /// Whether it asks for hidden messages, which a backend knows nothing of.
+    pub fn is_ours(&self) -> bool {
+        self.text.contains(LATER)
+    }
+
+    /// Whether it holds for `envelope` now. A hidden message is found by what it says or who it is
+    /// from, but not by, say, being unread.
     pub fn matches(&self, envelope: &Envelope) -> bool {
-        holds(&self.parsed, envelope)
+        holds(&self.parsed, envelope) && (self.finds_hidden() || !envelope.has_flag(HIDDEN))
+    }
+
+    /// Whether hidden messages are among what it finds.
+    fn finds_hidden(&self) -> bool {
+        let looks_for_one = |predicate: &PimdirQueryPredicate| {
+            matches!(
+                predicate,
+                PimdirQueryPredicate::Text { .. }
+                    | PimdirQueryPredicate::Address { .. }
+                    | PimdirQueryPredicate::Mid(_)
+            )
+        };
+        let mut terms = self.parsed.terms().into_iter();
+        self.is_ours() || terms.any(|(term, _)| looks_for_one(&term.predicate))
     }
 }
 

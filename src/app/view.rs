@@ -5,8 +5,10 @@ use ratatui::Frame;
 use ratatui::layout::Flex;
 use ratatui::prelude::*;
 
+use super::mouse::Panes;
 use super::navigation::Focus;
 use super::overlay::Overlay;
+use super::rules::MakingRule;
 use super::{App, keymap};
 use crate::ui::help::Help;
 use crate::ui::layout::Placeholder;
@@ -40,6 +42,7 @@ impl App {
         ])
         .areas(frame.area());
         frame.render_widget(self.top_bar(), top);
+        self.panes = Panes::default();
         self.render_main(frame, main);
         self.render_status(frame, bottom);
         self.render_overlay(frame, main);
@@ -77,8 +80,11 @@ impl App {
                 Constraint::Fill(1),
             ])
             .areas(area);
+            self.panes.sidebar = sidebar;
             frame.render_widget(&self.sidebar, sidebar);
+            self.panes.list = list;
             frame.render_widget(&mut self.list, list);
+            self.panes.reader = reader;
             frame.render_widget(&mut self.reader, reader);
         } else {
             self.render_narrow(frame, area);
@@ -97,8 +103,11 @@ impl App {
         .areas(right);
         self.list.columns = true;
         self.reader.dense = true;
+        self.panes.sidebar = sidebar;
         frame.render_widget(&self.sidebar, sidebar);
+        self.panes.list = list;
         frame.render_widget(&mut self.list, list);
+        self.panes.reader = reader;
         frame.render_widget(&mut self.reader, reader);
     }
 
@@ -125,6 +134,7 @@ impl App {
         if progress.left == 0 {
             frame.render_widget(Placeholder("All clear. esc goes back."), reader);
         } else {
+            self.panes.reader = reader;
             frame.render_widget(&mut self.reader, reader);
         }
     }
@@ -138,11 +148,19 @@ impl App {
                 let [sidebar, list] =
                     Layout::horizontal([Constraint::Length(SIDEBAR_WIDTH), Constraint::Fill(1)])
                         .areas(area);
+                self.panes.sidebar = sidebar;
                 frame.render_widget(&self.sidebar, sidebar);
+                self.panes.list = list;
                 frame.render_widget(&mut self.list, list);
             }
-            Focus::List => frame.render_widget(&mut self.list, area),
-            Focus::Reader => frame.render_widget(&mut self.reader, area),
+            Focus::List => {
+                self.panes.list = area;
+                frame.render_widget(&mut self.list, area);
+            }
+            Focus::Reader => {
+                self.panes.reader = area;
+                frame.render_widget(&mut self.reader, area);
+            }
         }
     }
 
@@ -161,10 +179,18 @@ impl App {
         match &self.overlay {
             None => {}
             Some(Overlay::Help) => frame.render_widget(Help(&keymap::help()), area),
-            Some(Overlay::Picker(picker, _)) => frame.render_widget(picker, area),
+            Some(Overlay::Picker(picker, _) | Overlay::Rule(MakingRule::Match(picker))) => {
+                frame.render_widget(picker, area);
+            }
             Some(Overlay::Palette(picker)) => frame.render_widget(picker, area),
             Some(Overlay::Go) => frame.render_widget(&self.go_panel(), area),
             Some(Overlay::Similar(picker)) => frame.render_widget(picker, area),
+            Some(Overlay::Rule(MakingRule::Do(picker, _))) => frame.render_widget(picker, area),
+            Some(Overlay::Recipients(field, _)) => frame.render_widget(field, area),
+            Some(Overlay::Detach(picker)) => frame.render_widget(picker, area),
+            Some(Overlay::Attachment(picker, _)) => frame.render_widget(picker, area),
+            Some(Overlay::Scheduled(picker)) => frame.render_widget(picker, area),
+            Some(Overlay::When(picker, _)) => frame.render_widget(picker, area),
             Some(Overlay::Prompt(prompt, _)) => frame.render_widget(prompt, area),
             Some(Overlay::Confirm(confirm, _)) => frame.render_widget(confirm, area),
         }

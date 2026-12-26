@@ -254,6 +254,8 @@ impl App {
     pub(super) fn back(&mut self) {
         if self.reader.showing_source() {
             self.reader.toggle_source();
+        } else if self.reader.finding().is_some() {
+            self.reader.find("");
         } else if self.one_by_one.is_some() {
             self.toggle_one_by_one();
         } else if self.focus == Focus::Reader {
@@ -295,7 +297,37 @@ impl App {
     /// Asks what to search for, starting from `text`.
     fn prompt_search_from(&mut self, text: String) {
         let prompt = Prompt::new("Search", text, SEARCH_HINT);
-        self.overlay = Some(Overlay::Prompt(prompt, PromptFor::Search));
+        self.overlay = Some(Overlay::Prompt(
+            prompt,
+            PromptFor::Search(self.search.clone()),
+        ));
+    }
+
+    /// Narrows the list to what `text` finds so far in the copy at hand. Half a search that can't
+    /// be read leaves the list as it is. One about what messages say goes by senders and subjects
+    /// until it is entered and the backend answers it.
+    pub(super) fn preview_search(&mut self, text: &str) {
+        let query = if text.is_empty() {
+            None
+        } else {
+            match Query::parse(text) {
+                Ok(query) => Some(query),
+                Err(_) => return,
+            }
+        };
+        self.boxes.close_search();
+        self.found_next = None;
+        self.list.search = query.as_ref().map(|query| query.text().to_owned());
+        self.search = query;
+        self.show_list_keeping(Keep::Top);
+    }
+
+    /// Goes back to the search shown `before` one was typed.
+    pub(super) fn end_preview(&mut self, before: Option<Query>) {
+        let text = |query: &Option<Query>| query.as_ref().map(|query| query.text().to_owned());
+        if text(&self.search) != text(&before) {
+            self.open_list(before);
+        }
     }
 
     /// Searches the open mailbox for `query`, or lists it plainly when blank.
@@ -316,9 +348,37 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent};
     use rstest::rstest;
 
+    use super::super::tests::{app, press};
     use super::*;
+
+    #[test]
+    fn a_search_narrows_the_list_as_it_is_typed_and_esc_puts_it_back() {
+        let (_dir, mut app) = app();
+        let all = app.list.len();
+        press(&mut app, "j/ada");
+        let narrowed = app.list.len();
+        let everyone = app.list.current().map(|first| first.sender().to_owned());
+
+        app.on_key(KeyEvent::from(KeyCode::Esc));
+
+        assert_eq!(everyone.as_deref(), Some("Ada Lovelace"));
+        assert!(narrowed < all, "{narrowed} of {all}");
+        assert_eq!((app.list.len(), app.search.is_none()), (all, true));
+    }
+
+    #[test]
+    fn results_passing_by_are_not_marked_read() {
+        let (_dir, mut app) = app();
+        let unread = app.list.unread();
+
+        press(&mut app, "/is:unread");
+        app.housekeeping();
+
+        assert_eq!(app.list.unread(), unread);
+    }
 
     #[rstest]
     #[case(FocusMove::Next, Focus::Sidebar, Focus::List)]

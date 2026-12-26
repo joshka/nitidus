@@ -269,6 +269,14 @@ impl EnvelopeList {
         among.cloned().collect()
     }
 
+    /// The id of the listed envelope with this `Message-ID`.
+    pub fn id_of(&self, message_id: &str) -> Option<String> {
+        let mut listed = self.envelopes.iter().chain(self.bundles.hidden());
+        listed
+            .find(|envelope| envelope.message_id.as_deref() == Some(message_id))
+            .map(|envelope| envelope.id.clone())
+    }
+
     /// Selects the envelope with `id`, if it is listed.
     pub fn select(&mut self, id: &str) {
         let id = self.bundles.shown_as(id.to_owned());

@@ -51,10 +51,11 @@ impl<T: Clone> Picker<T> {
             Some(Edit::Submit) => self.chosen().map_or(Outcome::Cancelled, Outcome::Done),
             Some(Edit::Next) => self.step(Movement::Down),
             Some(Edit::Previous) => self.step(Movement::Up),
-            Some(Edit::Erase) => self.refilter(|filter| {
-                filter.pop();
-            }),
-            Some(Edit::Type(c)) => self.refilter(|filter| filter.push(c)),
+            Some(edit) => {
+                edit.apply(&mut self.filter);
+                self.selected = 0;
+                Outcome::Open
+            }
             None => Outcome::Open,
         }
     }
@@ -82,13 +83,6 @@ impl<T: Clone> Picker<T> {
     /// Moves the highlight.
     fn step(&mut self, movement: Movement) -> Outcome<T> {
         self.selected = movement.index(self.selected, self.visible().len());
-        Outcome::Open
-    }
-
-    /// Edits the filter and returns the highlight to the first choice.
-    fn refilter(&mut self, edit: impl FnOnce(&mut String)) -> Outcome<T> {
-        edit(&mut self.filter);
-        self.selected = 0;
         Outcome::Open
     }
 }

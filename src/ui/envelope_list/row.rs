@@ -6,7 +6,7 @@ use ratatui::widgets::Widget;
 
 use super::Subjects;
 use super::bundles::Summary;
-use crate::mail::{Envelope, Keyword};
+use crate::mail::{Envelope, HIDDEN, Keyword, RETURNED};
 use crate::ui::layout::{Emphasis, cells, line};
 use crate::ui::subject::Subject;
 use crate::ui::{dates, theme};
@@ -218,6 +218,7 @@ impl Row<'_> {
             (envelope.has_attachment == Some(true), "⎘ ", t.dim),
             (envelope.has(Keyword::Answered), "↩ ", t.dim),
             (envelope.has(Keyword::Flagged), "★ ", t.flagged),
+            (is_put_off(envelope), "◷ ", t.unread),
         ];
         let shown = glyphs.into_iter().filter(|&(shown, _, _)| shown);
         let mut spans: Vec<Span<'static>> = shown
@@ -281,6 +282,11 @@ impl Row<'_> {
         };
         Style::new().fg(color)
     }
+}
+
+/// Whether the message is hidden until later, or was and is back.
+fn is_put_off(envelope: &Envelope) -> bool {
+    envelope.has_flag(HIDDEN) || envelope.has_flag(RETURNED)
 }
 
 /// The text area, inset and indented by thread depth.

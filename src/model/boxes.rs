@@ -3,12 +3,13 @@
 //! This is where a listing from the backend, a change made on screen and the database meet. The
 //! screen never keeps envelopes of its own; it shows what [`Boxes::visible`] answers.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
+use jiff::Timestamp;
 
 use super::{Change, EffectId, Effects, Extent, Mirror, Pass, Query};
-use crate::mail::{Envelope, EnvelopePage, Keyword, Message, Receipt};
+use crate::mail::{Envelope, EnvelopePage, HIDDEN, Keyword, Message, RETURNED, Receipt};
 use crate::store::Store;
 use crate::worker::Ticket;
 
@@ -24,24 +25,19 @@ pub struct Boxes {
     effects: Effects,
 
     /// Listings of whole mailboxes under way, by mailbox.
-    passes: HashMap<String, Underway>,
+    passes: HashMap<String, Pass>,
 
     /// What the backend found for the open search, when envelopes alone can't answer it.
     found: Option<Vec<Envelope>>,
 
+    /// When hidden messages come back, by `Message-ID`, those that did included.
+    snoozes: HashMap<String, Timestamp>,
+
+    /// When [`Self::woken`] last looked.
+    looked: Timestamp,
+
     /// The first thing that went wrong keeping mail, until the app takes it to show.
     trouble: Option<String>,
-}
-
-/// A whole listing under way.
-#[derive(Default)]
-struct Underway {
-    /// What has been listed.
-    pass: Pass,
-
-    /// Whether messages came or went meanwhile. Pages shift then, and one may have slipped between
-    /// two, so what wasn't listed isn't taken to be gone.
-    disturbed: bool,
 }
 
 /// What a listing brought.
@@ -52,19 +48,84 @@ pub struct News {
 
     /// Whether the copy is known to be missing something, so the whole mailbox should be listed.
     pub incomplete: bool,
+
+    /// Whether the screen should take up the change now, rather than with a later page.
+    pub due: bool,
 }
 
 impl Boxes {
     /// The mailboxes kept in `store`, none loaded yet.
     pub fn new(store: Store) -> Self {
-        Self {
+        let snoozes = store.snoozes();
+        let mut boxes = Self {
             store,
+            snoozes: HashMap::new(),
+            looked: Timestamp::now(),
             mirrors: HashMap::new(),
             effects: Effects::default(),
             passes: HashMap::new(),
             found: None,
             trouble: None,
+        };
+        boxes.snoozes = boxes.settle(snoozes).unwrap_or_default();
+        boxes
+    }
+
+    /// Hides messages until `until`, or shows them again; answers how each was before.
+    pub fn snooze(
+        &mut self,
+        message_ids: &[String],
+        until: Option<Timestamp>,
+    ) -> Vec<(String, Option<Timestamp>)> {
+        let before = message_ids
+            .iter()
+            .map(|id| (id.clone(), self.snoozes.get(id).copied()))
+            .collect();
+        let kept = if let Some(until) = until {
+            let ids = message_ids.iter().cloned();
+            self.snoozes.extend(ids.map(|id| (id, until)));
+            self.store.snooze(message_ids, until)
+        } else {
+            self.snoozes.retain(|id, _| !message_ids.contains(id));
+            self.store.wake(message_ids)
+        };
+        self.settle(kept);
+        before
+    }
+
+    /// How many hidden messages came back between the last call and `now`.
+    pub fn woken(&mut self, now: Timestamp) -> usize {
+        let since = std::mem::replace(&mut self.looked, now);
+        let woken = self
+            .snoozes
+            .values()
+            .filter(|&&until| until > since && until <= now);
+        woken.count()
+    }
+
+    /// Lays hiding over `envelopes`: one still hidden is marked so, one that is back takes the time
+    /// it came back, which puts it on top.
+    fn lay_snoozes(&self, envelopes: &mut [Envelope]) {
+        if self.snoozes.is_empty() {
+            return;
         }
+        let now = Timestamp::now();
+        for envelope in envelopes {
+            let snoozed = envelope.message_id.as_ref();
+            let Some(&until) = snoozed.and_then(|id| self.snoozes.get(id)) else {
+                continue;
+            };
+            envelope.mark(if until > now { HIDDEN } else { RETURNED });
+            envelope.date = Some(until);
+        }
+    }
+
+    /// The copy of `mailbox` with everything the user did laid over it.
+    fn as_seen(&self, mailbox: &str) -> Vec<Envelope> {
+        let mut envelopes = self.copy(mailbox);
+        self.effects.show(mailbox, &mut envelopes);
+        self.lay_snoozes(&mut envelopes);
+        envelopes
     }
 
     /// Loads the copy of `mailbox` kept from before, answering whether there is one.
@@ -99,18 +160,22 @@ impl Boxes {
             None => self.copy(mailbox),
         };
         self.effects.show(mailbox, &mut envelopes);
-        if let Some(query) = query.filter(|_| self.found.is_none()) {
-            envelopes
-                .retain(|envelope| query.matches(envelope) || open == Some(envelope.id.as_str()));
-        }
+        self.lay_snoozes(&mut envelopes);
+        envelopes.retain(|envelope| {
+            let stays = !envelope.has_flag(HIDDEN);
+            match query.filter(|_| self.found.is_none()) {
+                Some(_) if stays && open == Some(envelope.id.as_str()) => true,
+                Some(query) => query.matches(envelope),
+                None => stays || self.found.is_some(),
+            }
+        });
         envelopes
     }
 
     /// How many messages of `mailbox` each of `queries` matches, `None` when it was never listed.
     pub fn counts(&self, mailbox: &str, queries: &[&Query]) -> Option<Vec<usize>> {
         self.mirrors.get(mailbox)?;
-        let mut envelopes = self.copy(mailbox);
-        self.effects.show(mailbox, &mut envelopes);
+        let envelopes = self.as_seen(mailbox);
         let count = |query: &&Query| {
             let matches = envelopes.iter().filter(|envelope| query.matches(envelope));
             matches.count()
@@ -121,23 +186,60 @@ impl Boxes {
     /// How many messages of `mailbox` are unread, `None` when it was never listed.
     pub fn unread(&self, mailbox: &str) -> Option<usize> {
         self.mirrors.get(mailbox)?;
-        let mut envelopes = self.copy(mailbox);
-        self.effects.show(mailbox, &mut envelopes);
+        let envelopes = self.as_seen(mailbox);
         let unread = envelopes
             .iter()
-            .filter(|envelope| !envelope.has(Keyword::Seen));
+            .filter(|envelope| !envelope.has(Keyword::Seen) && !envelope.has_flag(HIDDEN));
         Some(unread.count())
     }
 
-    /// Takes a fresh first page of `mailbox`, asked for with `asked`.
-    pub fn first_page(&mut self, mailbox: &str, asked: Ticket, mut page: EnvelopePage) -> News {
+    /// The conversation `envelope` of `mailbox` belongs to, from every copy at hand, oldest first,
+    /// each message with its mailbox.
+    pub fn conversation(&self, mailbox: &str, envelope: &Envelope) -> Vec<(String, Envelope)> {
+        let mut ids: HashSet<&str> = links_of(envelope).collect();
+        let mut known = 0;
+        while ids.len() > known {
+            known = ids.len();
+            for (_, other) in self.all_copies() {
+                if links_of(other).any(|id| ids.contains(id)) {
+                    ids.extend(links_of(other));
+                }
+            }
+        }
+        let mut found: HashMap<&str, (&str, &Envelope)> = HashMap::new();
+        for (place, other) in self.all_copies() {
+            let id = other.message_id.as_deref().unwrap_or(&other.id);
+            let related = links_of(other).any(|id| ids.contains(id));
+            if related && (place == mailbox || !found.contains_key(id)) {
+                found.insert(id, (place, other));
+            }
+        }
+        let owned = |(place, envelope): (&str, &Envelope)| (place.to_owned(), envelope.clone());
+        let mut messages: Vec<(String, Envelope)> = found.into_values().map(owned).collect();
+        messages.sort_by_key(|(_, envelope)| envelope.date);
+        messages
+    }
+
+    /// Every envelope of every copy at hand, with its mailbox.
+    fn all_copies(&self) -> impl Iterator<Item = (&str, &Envelope)> {
+        self.mirrors.iter().flat_map(|(place, mirror)| {
+            let envelopes = mirror.envelopes().iter();
+            envelopes.map(|envelope| (place.as_str(), envelope))
+        })
+    }
+
+    /// Takes a fresh first page of `mailbox`, asked for with `asked`. A copy near `limit` messages
+    /// is as full as it gets, and isn't said to be incomplete.
+    pub fn first_page(
+        &mut self,
+        mailbox: &str,
+        asked: Ticket,
+        mut page: EnvelopePage,
+        limit: usize,
+    ) -> News {
         self.effects.catch_up(mailbox, asked, &mut page.envelopes);
         let changed = page.envelopes.clone();
-        let extent = if page.next_page.is_some() {
-            Extent::Part
-        } else {
-            Extent::Whole
-        };
+        let extent = extent_of(&page);
         let mirror = self.mirrors.entry(mailbox.to_owned()).or_default();
         let merged = if page.errors.is_empty() {
             mirror.merge_first(page.envelopes, extent)
@@ -149,10 +251,12 @@ impl Boxes {
         }
 
         let held = mirror.envelopes().len();
+        let lacking = !mirror.complete && held + limit / 10 < limit;
         let miscounted = mirror.complete && page.total.is_some_and(|total| total != held);
         let news = News {
-            incomplete: merged.gap || !mirror.complete || miscounted,
+            incomplete: merged.gap || lacking || miscounted,
             arrived: merged.arrived,
+            due: true,
         };
         self.keep(mailbox, &changed, &merged.left);
         news
@@ -163,7 +267,7 @@ impl Boxes {
         if self.passes.contains_key(mailbox) {
             return false;
         }
-        self.passes.insert(mailbox.to_owned(), Underway::default());
+        self.passes.insert(mailbox.to_owned(), Pass::default());
         true
     }
 
@@ -180,39 +284,35 @@ impl Boxes {
         let changed = page.envelopes.clone();
         let mirror = self.mirrors.entry(mailbox.to_owned()).or_default();
         let underway = self.passes.entry(mailbox.to_owned()).or_default();
-        underway.pass.page(&page.envelopes);
+        underway.page(&page.envelopes);
         underway.disturbed |= !page.errors.is_empty();
-        let full = underway.pass.len() >= limit;
+        let full = underway.len() >= limit;
+        let due = underway.is_due();
         let arrived = mirror.merge_later(page.envelopes).arrived;
         let goes_on = page.next_page.is_some() && !full;
         let left = if page.next_page.is_none() {
-            self.end_pass(mailbox)
+            self.end_pass(mailbox, Extent::Whole)
+        } else if full {
+            self.end_pass(mailbox, Extent::Part)
         } else {
             Vec::new()
         };
-        if full {
-            self.passes.remove(mailbox);
-        }
         self.keep(mailbox, &changed, &left);
         let news = News {
             arrived,
             incomplete: false,
+            due: due || !goes_on,
         };
         (news, goes_on)
     }
 
     /// Ends the listing of `mailbox`, answering the ids it found gone.
-    fn end_pass(&mut self, mailbox: &str) -> Vec<String> {
+    fn end_pass(&mut self, mailbox: &str, extent: Extent) -> Vec<String> {
         let Some(underway) = self.passes.remove(mailbox) else {
             return Vec::new();
         };
         let mirror = self.mirrors.entry(mailbox.to_owned()).or_default();
-        if underway.disturbed {
-            mirror.complete = true;
-            Vec::new()
-        } else {
-            mirror.finish(&underway.pass)
-        }
+        mirror.finish(&underway, extent)
     }
 
     /// Gives up on listing `mailbox`, after a failure.
@@ -351,6 +451,21 @@ impl Boxes {
     }
 }
 
+/// Whether a first page is the whole mailbox.
+fn extent_of(page: &EnvelopePage) -> Extent {
+    if page.next_page.is_some() {
+        Extent::Part
+    } else {
+        Extent::Whole
+    }
+}
+
+/// The ids tying a message to its conversation: its own and those it answers.
+fn links_of(envelope: &Envelope) -> impl Iterator<Item = &str> {
+    let answers = envelope.in_reply_to.iter().map(String::as_str);
+    envelope.message_id.as_deref().into_iter().chain(answers)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,7 +493,12 @@ mod tests {
     /// An inbox holding messages 1 to 3.
     fn boxes() -> Boxes {
         let mut boxes = Boxes::new(Store::in_memory("demo").expect("a store"));
-        boxes.first_page("INBOX", Ticket::default(), page(&["3", "2", "1"], None));
+        boxes.first_page(
+            "INBOX",
+            Ticket::default(),
+            page(&["3", "2", "1"], None),
+            100,
+        );
         boxes
     }
 
@@ -389,9 +509,40 @@ mod tests {
         let moved = boxes.change("INBOX".into(), vec!["2".into()], Change::Leave);
         boxes.confirm(moved, asked, &Receipt::default());
 
-        boxes.first_page("INBOX", asked, page(&["3", "2", "1"], None));
+        boxes.first_page("INBOX", asked, page(&["3", "2", "1"], None), 100);
 
         assert_eq!(shown(&boxes), ["3", "1"]);
+    }
+
+    #[test]
+    fn a_conversation_is_gathered_across_mailboxes() {
+        let mut boxes = Boxes::new(Store::in_memory("demo").expect("a store"));
+        let reply = |id: &str, to: &str, day| Envelope {
+            in_reply_to: vec![to.to_owned()],
+            ..envelope(id, "Ada", "Re: Engine", day, &[])
+        };
+        let whole = |envelopes| EnvelopePage {
+            envelopes,
+            ..page(&[], None)
+        };
+        let first = envelope("a", "Ada", "Engine", 1, &[]);
+        let last = reply("c", "b", 3);
+        let inbox = vec![last.clone(), envelope("z", "Ada", "Other", 2, &[]), first];
+        boxes.first_page("INBOX", Ticket::default(), whole(inbox), 100);
+        boxes.first_page(
+            "Sent",
+            Ticket::default(),
+            whole(vec![reply("b", "a", 2)]),
+            100,
+        );
+
+        let conversation = boxes.conversation("INBOX", &last);
+
+        let places: Vec<(&str, &str)> = conversation
+            .iter()
+            .map(|(place, envelope)| (place.as_str(), envelope.id.as_str()))
+            .collect();
+        assert_eq!(places, [("INBOX", "a"), ("Sent", "b"), ("INBOX", "c")]);
     }
 
     #[test]
@@ -413,9 +564,44 @@ mod tests {
             ..page(&["3", "2"], Some("2"))
         };
 
-        let news = boxes.first_page("INBOX", Ticket::default(), first);
+        let news = boxes.first_page("INBOX", Ticket::default(), first, 100);
 
         assert!(news.incomplete, "3 are kept, but the backend says 2");
+    }
+
+    #[test]
+    fn a_mailbox_beyond_the_limit_is_listed_once() {
+        let mut boxes = Boxes::new(Store::in_memory("demo").expect("a store"));
+        let ticket = Ticket::default();
+        let first = || page(&["5", "4"], Some("2"));
+
+        let before = boxes.first_page("INBOX", ticket, first(), 4);
+        boxes.start_pass("INBOX");
+        boxes.pass_page("INBOX", ticket, first(), 4);
+        boxes.pass_page("INBOX", ticket, page(&["3", "2"], Some("3")), 4);
+        let after = boxes.first_page("INBOX", ticket, first(), 4);
+
+        assert!(before.incomplete && !after.incomplete);
+        assert!(
+            !boxes.is_complete("INBOX"),
+            "searches still ask the backend"
+        );
+    }
+
+    #[test]
+    fn a_long_listing_is_shown_each_time_it_doubles_and_at_its_end() {
+        let mut boxes = Boxes::new(Store::in_memory("demo").expect("a store"));
+        boxes.start_pass("INBOX");
+
+        let due: Vec<bool> = (1..=7)
+            .map(|number| {
+                let id = number.to_string();
+                let page = page(&[id.as_str()], (number < 7).then_some("next"));
+                boxes.pass_page("INBOX", Ticket::default(), page, 100).0.due
+            })
+            .collect();
+
+        assert_eq!(due, [true, true, false, true, false, false, true]);
     }
 
     #[test]

@@ -18,20 +18,26 @@ Show
 Sleep 800ms
 
 Type "c"
+Wait+Screen /New message to/
+Sleep 500ms
+Type@150ms "love"
+Wait+Screen /Ada Lovelace  ada/
+Sleep 1s
+Screenshot target/screens/compose-to.png
+Ctrl+U
+Type "rae@nitidus.test"
+Enter
 Wait+Screen /Subject:/
 Sleep 500ms
-Type ":2"
-Enter
-Type "A"
-Type "Rae Field <rae@nitidus.test>"
-Escape
 Type ":5"
 Enter
 Type "A"
 Type "Hello from nitidus"
 Escape
-Type "Go"
-Type "Sent through himalaya 3, from a TUI, to myself."
+Type ":7"
+Enter
+Type "i"
+Type "The manifest is attached. Sent through himalaya 3, to myself."
 Escape
 Sleep 600ms
 Screenshot target/screens/compose-editor.png
@@ -39,6 +45,12 @@ Type ":wq"
 Enter
 Wait+Screen /New message/
 Sleep 900ms
+Type "s"
+Wait+Screen /speaks of an attachment/
+Sleep 1.2s
+Screenshot target/screens/compose-forgotten.png
+Type "n"
+Sleep 400ms
 Type "a"
 Sleep 300ms
 Type "Cargo.toml"
@@ -48,7 +60,7 @@ Enter
 Sleep 900ms
 Screenshot target/screens/compose-review.png
 Type "s"
-Wait+Screen /Message sent/
+Wait+Screen@20s /Message sent/
 Sleep 900ms
 Ctrl+R
 Wait+Screen /Hello from nitidus/

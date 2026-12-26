@@ -30,7 +30,7 @@ Sleep 1.5s
 Screenshot target/screens/browse-paging.png
 Type "G"
 Sleep 1s
-Type "g"
+Type "gg"
 Sleep 600ms
 Type "/"
 Sleep 300ms
