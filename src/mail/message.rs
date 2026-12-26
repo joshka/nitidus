@@ -1,6 +1,6 @@
 //! A message as `message read` prints it: decoded headers, text, HTML and parts.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::envelope::Address;
 
@@ -11,7 +11,7 @@ const MIN_HTML_WIDTH: usize = 20;
 const LINK_SCHEMES: [&str; 3] = ["https://", "http://", "mailto:"];
 
 /// A message, read.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
     /// The id the message was read by.
@@ -32,7 +32,8 @@ pub struct Message {
 }
 
 /// The decoded headers of a message.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Headers {
     /// The senders.
     #[serde(default)]
@@ -51,10 +52,26 @@ pub struct Headers {
 
     /// The `Date:` header as written.
     pub date: Option<String>,
+
+    /// The `Message-ID`, without angle brackets.
+    #[serde(default)]
+    pub message_id: Option<String>,
+
+    /// The ids of `References`, oldest first.
+    #[serde(default)]
+    pub references: Vec<String>,
+
+    /// The mailing list the message came through.
+    #[serde(default)]
+    pub list_id: Option<String>,
+
+    /// Where the sender says a subscription is ended: `<url>` and `<mailto:>`, comma-separated.
+    #[serde(default)]
+    pub list_unsubscribe: Option<String>,
 }
 
 /// One leaf part; only attachments carry a file name.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 struct Part {
     /// The decoded file name, `None` for an inline body part.
     #[serde(default)]

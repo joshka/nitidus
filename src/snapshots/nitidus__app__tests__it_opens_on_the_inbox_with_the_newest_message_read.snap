@@ -3,32 +3,32 @@ source: src/app.rs
 expression: screen
 ---
  nitidus   demo  ›  INBOX
+                        INBOX  158 · 5 unread
+  MAILBOXES             Older                                                                                          ▕
+                      ▌          yyyy-mm-dd Ada Lovelace           Notes on the engine's loop construct                ▕
+  ↓ INBOX          5             yyyy-mm-dd GitHub                 ratatui Release v0.30.2                             ▕
+  ✎ Drafts              ●        yyyy-mm-dd Grace Hopper           Compiler meeting moved to 3pm                       ▕
+  ↑ Sent                ● ★      yyyy-mm-dd Linus Field            Weekend hike?                                       ▕
+  ▤ Archive             ●        yyyy-mm-dd Ratatui Weekly         Ratatui Weekly #88: less boxes, more backgrounds    ▕
+  ✕ Trash               ● ⎘      yyyy-mm-dd Charles Babbage        Difference engine no. 2 - drawings                  ▕
+                                 yyyy-mm-dd Ferris                 Your crate was mentioned in This Week in Rust       ▕
+  VIEWS                   ★      yyyy-mm-dd Margaret Hamilton      Priority display review                             ▕
+                                 yyyy-mm-dd Calendar               Invitation: Design review @ Fri 10:00               ▕
+  ⌕ Unread         5             yyyy-mm-dd Dennis Ritchie  3      Why is the pointer syntax like that?                ▕
+  ⌕ Flagged       11    ●        yyyy-mm-dd Barbara Liskov         Substitutability, one more time                     ▕
+  ⌕ Files          1     Notes on the engine's loop construct
+  ⌕ Failing CI     0      From  Ada Lovelace <ada@analytical.test>
+  ⌕ Last 2 days    0        To  Rae Field <rae@nitidus.test>
+                          Date  Day, d Mon yyyy  hh:mm
 
-  MAILBOXES             INBOX  50+ · 5 unread                          Notes on the engine's loop construct
+                         Hi Rae,
 
-  ↓ INBOX          5    Older                                      ▕    From  Ada Lovelace <ada@analytical.test>
-  ✎ Drafts                                                         ▕      To  Rae Field <rae@nitidus.test>
-  ↑ Sent              ▌   Ada Lovelace                  yyyy-mm-dd ▕    Date  Day, d Mon yyyy  hh:mm
-  ▤ Archive           ▌   Notes on the engine's loop construct     ▕
-  ✕ Trash                                                          ▕
-                          GitHub                        yyyy-mm-dd ▕   Hi Rae,
-                          [ratatui/ratatui] Release v0.30.2        ▕
-                                                                   ▕   I've been sketching how the engine might
-                        ● Grace Hopper                  yyyy-mm-dd ▕   repeat a sequence of operations without
-                          Re: Compiler meeting moved to 3pm        ▕   re-punching the cards. Attached are my notes -
-                                                                   ▕   would love your eyes on section G before
-                        ● Linus Field                 ★ yyyy-mm-dd ▕   Thursday.
-                          Weekend hike?                            ▕
-                                                                   ▕   The short version: a loop is just a jump
-                        ● Ratatui Weekly                yyyy-mm-dd ▕   backwards with a counter, but the counter has
-                          Ratatui Weekly #88: less boxes, more bac ▕   to live somewhere the mill can see it.
-                                                                   ▕
-                        ● Charles Babbage             ⎘ yyyy-mm-dd ▕   ┃ Do we need a new card type for this?
-                          Difference engine no. 2 - drawings       ▕
-                                                                   ▕   I don't think so. The variable cards can carry
-                          Ferris                        yyyy-mm-dd ▕   it.
-                          Your crate was mentioned in This Week in ▕
-                                                                   ▕   Ada
-  ● demo                  Margaret Hamilton           ★ yyyy-mm-dd ▕
-                          Priority display review                  ▕
+                         I've been sketching how the engine might repeat a sequence of operations without
+                         re-punching the cards. Attached are my notes - would love your eyes on section G
+                         before Thursday.
+
+                         The short version: a loop is just a jump backwards with a counter, but the counter
+                         has to live somewhere the mill can see it.
+  ● demo
+                         ┃ Do we need a new card type for this?
   j/k  move   c  compose   r  reply   x  mark   a  archive   d  delete   m  move   /  search   ?  help

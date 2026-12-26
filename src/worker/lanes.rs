@@ -1,0 +1,108 @@
+//! The threads requests run on, each with a mail session of its own.
+
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread;
+use std::time::Duration;
+
+use super::{AccountSpec, Request, Response};
+use crate::mail::MailClient;
+
+/// How long a lane waits for a request before keeping its connection alive.
+const KEEP_ALIVE_AFTER: Duration = Duration::from_secs(60);
+
+/// Which session a request runs on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lane {
+    /// Something the user is waiting to see.
+    Read,
+
+    /// A change to mail, kept in order with the others.
+    Write,
+
+    /// Something nobody is waiting for: syncing, counting, fetching ahead.
+    Background,
+}
+
+/// A request's place in the order requests were sent, across lanes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Ticket(u64);
+
+impl Ticket {
+    /// The ticket after this one.
+    pub fn next(self) -> Self {
+        Self(self.0 + 1)
+    }
+}
+
+/// A request on its way to a lane.
+type Job = (Ticket, Request);
+
+/// A response on its way back, with the ticket of the request it answers.
+pub type Answer = (Ticket, Response);
+
+/// The sending ends of the lanes.
+pub struct Lanes {
+    /// See [`Lane::Read`].
+    reads: Sender<Job>,
+
+    /// See [`Lane::Write`].
+    writes: Sender<Job>,
+
+    /// See [`Lane::Background`].
+    background: Sender<Job>,
+}
+
+impl Lanes {
+    /// Starts every lane over `spec`, answering into `outbox`.
+    pub fn open(spec: &AccountSpec, outbox: &Sender<Answer>) -> Self {
+        let lane = || open_lane(spec.clone(), outbox.clone());
+        Self {
+            reads: lane(),
+            writes: lane(),
+            background: lane(),
+        }
+    }
+
+    /// Queues a request on its lane; one sent after the lane stopped is dropped.
+    pub fn send(&self, ticket: Ticket, request: Request) {
+        let lane = match request.lane() {
+            Lane::Read => &self.reads,
+            Lane::Write => &self.writes,
+            Lane::Background => &self.background,
+        };
+        let _stopped = lane.send((ticket, request));
+    }
+}
+
+/// Starts one lane's thread, answering the end requests go in at.
+fn open_lane(spec: AccountSpec, outbox: Sender<Answer>) -> Sender<Job> {
+    let (jobs, inbox) = mpsc::channel();
+    thread::spawn(move || serve(MailClient::new(spec.config, spec.account), &inbox, &outbox));
+    jobs
+}
+
+/// Answers requests until the app hangs up, keeping a connection already made alive when idle.
+fn serve(mut client: MailClient, inbox: &Receiver<Job>, outbox: &Sender<Answer>) {
+    let mut connected = false;
+    loop {
+        let carry_on = match inbox.recv_timeout(KEEP_ALIVE_AFTER) {
+            Ok((ticket, request)) => {
+                connected = true;
+                outbox.send((ticket, request.run(&mut client))).is_ok()
+            }
+            Err(RecvTimeoutError::Timeout) if connected => keep_alive(&mut client),
+            Err(RecvTimeoutError::Timeout) => true,
+            Err(RecvTimeoutError::Disconnected) => false,
+        };
+        if !carry_on {
+            return;
+        }
+    }
+}
+
+/// Keeps an idle connection alive; a failure only means the next command reconnects, so the
+/// lane carries on either way.
+fn keep_alive(client: &mut MailClient) -> bool {
+    let _reconnects_next_time = client.keep_alive();
+    true
+}

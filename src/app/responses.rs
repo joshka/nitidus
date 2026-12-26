@@ -2,89 +2,61 @@
 
 use itertools::Itertools as _;
 
-use super::App;
 use super::triage::plural;
-use crate::mail::{DeleteAction, EnvelopePage, Mailbox, Message, MessageRef, Receipt};
-use crate::ui::envelope_list::Loading;
-use crate::worker::{Failure, Listing, ListingPurpose, Response, Write};
+use super::{App, Awaiting};
+use crate::mail::{DeleteAction, Message, MessageRef, Receipt};
+use crate::worker::{BringBack, Failure, ListingPurpose, Response, Ticket, Write};
+
+impl Awaiting {
+    /// Whether nobody is waiting to see it, so a failure needs no mention.
+    fn is_quiet(&self) -> bool {
+        match self {
+            Self::Ahead(_) => true,
+            Self::Listing(listing) => matches!(
+                listing.purpose,
+                ListingPurpose::Check | ListingPurpose::Pass
+            ),
+            Self::Errand(_) | Self::LeftOver(_) | Self::Flag(_) | Self::Draft | Self::Read(_) => {
+                false
+            }
+        }
+    }
+}
 
 impl App {
-    /// Folds in one answer.
-    pub(super) fn on_response(&mut self, response: Response) {
+    /// Folds in the answer to the request with `ticket`.
+    pub(super) fn on_response(&mut self, ticket: Ticket, response: Response) {
+        let settles = self.awaiting.remove(&ticket);
         match response {
             Response::Accounts(accounts) => self.pick_account(accounts),
             Response::Mailboxes(mailboxes) => self.mailboxes_listed(mailboxes),
-            Response::Envelopes(listing, page) => self.envelopes_listed(&listing, page),
-            Response::Message(message) => self.message_read(*message),
+            Response::Counts(mailboxes) => self.mailboxes_counted(mailboxes),
+            Response::Envelopes(page) => {
+                if let Some(Awaiting::Listing(listing)) = settles {
+                    self.listed(ticket, &listing, page);
+                }
+            }
+            Response::Message(message) => self.message_arrived(settles.as_ref(), *message),
             Response::Source(message, source) => self.source_read(&message, source),
-            Response::Wrote(write, receipt) => self.wrote(&write, &receipt),
+            Response::Wrote(write, receipt) => self.wrote(settles.as_ref(), &write, &receipt),
+            Response::BroughtBack(back, count) => self.brought_back(back, count),
+            Response::Finished => self.left_over_done(settles.as_ref()),
             Response::MailboxesChanged(said) => self.mailboxes_changed(said),
             Response::Template(draft) => self.draft_ready(*draft),
-            Response::Submitted(submit, receipt) => self.submitted(submit, &receipt),
+            Response::Submitted(submit, receipt) => {
+                self.submitted(settles.as_ref(), submit, &receipt);
+            }
             Response::Downloaded(paths, then) => self.downloaded(paths, then),
-            Response::Failed(failure) => self.failed(&failure),
-        }
-        self.sidebar.unread = self.list.unread();
-    }
-
-    /// The mailboxes arrived: open the one asked for on the command line, else keep the open one.
-    fn mailboxes_listed(&mut self, mailboxes: Vec<Mailbox>) {
-        self.sidebar.set_mailboxes(mailboxes);
-        if let Some(name) = self.initial_mailbox.take() {
-            self.sidebar.select_named(&name);
-        }
-        self.load_envelopes();
-    }
-
-    /// A page arrived; one for a mailbox or search no longer shown is dropped.
-    fn envelopes_listed(&mut self, listing: &Listing, page: EnvelopePage) {
-        let shown = Listing {
-            query: crate::mail::PageQuery::first(self.mailbox(), self.search.clone()),
-            ..listing.clone()
-        };
-        if !listing.query.same_listing(&shown.query) && listing.purpose != ListingPurpose::Check {
-            return;
-        }
-        let next_page = page.next_page.is_some().then_some(listing.query.page + 1);
-        match listing.purpose {
-            ListingPurpose::Open => self.first_page(page, next_page),
-            ListingPurpose::More => self.later_page(page, next_page),
-            ListingPurpose::Check => self.new_mail(page),
+            Response::Failed(failure) => self.failed(settles, &failure),
         }
     }
 
-    /// A first page replaces the list and reads its first message.
-    fn first_page(&mut self, page: EnvelopePage, next_page: Option<usize>) {
-        self.list.replace(page.envelopes);
-        self.list.next_page = next_page;
-        self.list.loading = Loading::Idle;
-        self.reader.clear();
-        self.open_current();
-    }
-
-    /// A later page is appended.
-    fn later_page(&mut self, page: EnvelopePage, next_page: Option<usize>) {
-        self.list.add(page.envelopes);
-        self.list.next_page = next_page;
-        self.list.loading = Loading::Idle;
-    }
-
-    /// A background check adds what is new and says how much arrived.
-    fn new_mail(&mut self, page: EnvelopePage) {
-        let arrived = self.list.add(page.envelopes);
-        if arrived > 0 {
-            self.info(format!("{arrived} new message{}", plural(arrived)));
-        }
-    }
-
-    /// A message arrived; one no longer selected is dropped.
-    fn message_read(&mut self, message: Message) {
-        if self
-            .list
-            .current()
-            .is_some_and(|envelope| envelope.id == message.id)
-        {
-            self.reader.show(message);
+    /// A message arrived, selected or fetched ahead.
+    fn message_arrived(&mut self, settles: Option<&Awaiting>, message: Message) {
+        if let Some(Awaiting::Read(asked)) = settles {
+            self.message_read(asked, message);
+        } else if let Some(Awaiting::Ahead(asked)) = settles {
+            self.fetched_ahead(asked, Some(&message));
         }
     }
 
@@ -99,16 +71,48 @@ impl App {
         }
     }
 
-    /// A write finished: say what it did, and reload the list if any item failed.
-    fn wrote(&mut self, write: &Write, receipt: &Receipt) {
-        let said = describe(&self.labeled(write), receipt);
-        match (said, receipt.errors.is_empty()) {
-            (Some(said), _) => self.report(said, receipt),
-            (None, false) => self.report("Updated".into(), receipt),
-            (None, true) => {}
+    /// A write finished. A move or delete was announced when it left the screen, so it is only
+    /// mentioned again when there is something to add.
+    fn wrote(&mut self, settles: Option<&Awaiting>, write: &Write, receipt: &Receipt) {
+        let announced = matches!(settles, Some(Awaiting::Errand(_)));
+        if let Some(&Awaiting::Errand(id)) = settles {
+            self.errand_done(id, receipt);
+        } else if let Some(&Awaiting::Flag(effect)) = settles {
+            self.boxes.confirm(effect, self.latest, receipt);
         }
-        if !receipt.errors.is_empty() {
-            self.load_envelopes();
+        let all_went = receipt.errors.is_empty();
+        let said = describe(&self.labeled(write), receipt);
+        match said {
+            Some(_) if announced && all_went && !receipt.queued => {}
+            Some(said) => self.report(said, receipt),
+            None if all_went => {}
+            None => self.report("Updated".into(), receipt),
+        }
+        if !all_went {
+            self.show_list();
+        }
+        if let Write::Copy { to, .. } = write {
+            self.check_mailbox(to.clone());
+        }
+    }
+
+    /// Messages an undo asked for were moved back.
+    fn brought_back(&mut self, back: BringBack, count: usize) {
+        if count == 0 {
+            self.error("Too late to undo: the messages have moved on");
+        } else {
+            self.info(format!("Put back {count} message{}", plural(count)));
+        }
+        self.check_mailbox(back.from);
+        self.check_mailbox(back.to);
+    }
+
+    /// Something an earlier run left undone was done.
+    fn left_over_done(&mut self, settles: Option<&Awaiting>) {
+        if let Some(&Awaiting::LeftOver(id)) = settles {
+            let crossed_out = self.boxes.store.journal_done(id);
+            self.boxes.settle(crossed_out);
+            self.check_open_mailbox();
         }
     }
 
@@ -151,11 +155,34 @@ impl App {
         self.error(format!("{said}, but {count} failed: {failed}"));
     }
 
-    /// A request failed: stop every loading note and show the error with its causes.
-    fn failed(&mut self, failure: &Failure) {
-        self.list.loading = Loading::Idle;
-        self.reader.loading = false;
-        self.error(format!("{}: {}", failure.action, failure.error));
+    /// A request failed: put right what counted on it, and show the error with its causes unless
+    /// nobody was waiting for it.
+    fn failed(&mut self, settles: Option<Awaiting>, failure: &Failure) {
+        let quiet = match &settles {
+            Some(settles) => settles.is_quiet(),
+            None => failure.action == "count",
+        };
+        if !quiet {
+            self.error(format!("{}: {}", failure.action, failure.error));
+        }
+        if let Some(settles) = settles {
+            self.put_right(settles);
+        }
+    }
+
+    /// Undoes on screen what a failed request was going to do.
+    fn put_right(&mut self, settles: Awaiting) {
+        match settles {
+            Awaiting::Errand(id) => self.errand_failed(id),
+            Awaiting::Flag(effect) => {
+                self.boxes.forget(effect);
+                self.show_list();
+            }
+            Awaiting::Read(asked) => self.read_failed(&asked),
+            Awaiting::Ahead(asked) => self.fetched_ahead(&asked, None),
+            Awaiting::Listing(listing) => self.listing_failed(&listing),
+            Awaiting::LeftOver(_) | Awaiting::Draft => {}
+        }
     }
 }
 

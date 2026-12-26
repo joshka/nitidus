@@ -7,18 +7,23 @@
 
 mod action;
 mod compose;
+mod go;
 mod keymap;
 mod mailboxes;
 mod navigation;
 mod notice;
+mod opening;
+mod outbox;
 mod overlay;
 mod perform;
 mod reading;
 mod responses;
+mod sync;
 mod triage;
 mod view;
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -28,22 +33,52 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, Ke
 use self::compose::Drafting;
 use self::navigation::Focus;
 use self::notice::Notice;
+use self::opening::Opening;
+use self::outbox::Outbox;
 use self::overlay::Overlay;
+use crate::mail::MessageRef;
+use crate::model::{Boxes, EffectId, Query};
+use crate::settings::{ReaderPlace, Settings};
+use crate::store::Store;
 use crate::ui::envelope_list::EnvelopeList;
 use crate::ui::reader::Reader;
-use crate::ui::sidebar::Sidebar;
-use crate::worker::{AccountSpec, Request, Worker};
+use crate::ui::sidebar::{Sidebar, View};
+use crate::worker::{AccountSpec, Lane, Listing, Request, Ticket, Worker};
 
 /// How long the loop waits for a key before drawing again, which also turns the spinner.
 const FRAME: Duration = Duration::from_millis(80);
 
-/// How often the open mailbox is checked for new mail while idle.
-const CHECK_EVERY: Duration = Duration::from_secs(30);
+/// How long quitting waits for writes to finish.
+const QUIT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How often every mailbox's unread messages are counted, which costs a server more than a check.
+const COUNT_EVERY: Duration = Duration::from_secs(300);
 
 /// The app.
 pub struct App {
+    /// The settings.
+    settings: Settings,
+
     /// The config files, kept to open another account.
     config: Vec<PathBuf>,
+
+    /// Where the local copy of the mail is kept, for the same reason.
+    database: Option<PathBuf>,
+
+    /// The account's mailboxes: the local copy with the user's changes over it.
+    boxes: Boxes,
+
+    /// Moves, deletes and sends on their way out, and what undo takes back.
+    outbox: Outbox,
+
+    /// Where opening the selected message has got.
+    opening: Opening,
+
+    /// What the answers to some requests settle, by ticket.
+    awaiting: HashMap<Ticket, Awaiting>,
+
+    /// The last ticket given out.
+    latest: Ticket,
 
     /// The worker running mail commands.
     worker: Worker,
@@ -60,6 +95,12 @@ pub struct App {
     /// The draft being written, if any, which takes over the main area.
     drafting: Drafting,
 
+    /// Whether the reader sits below the list rather than beside it.
+    stacked: bool,
+
+    /// How many messages there were when going through them one at a time began, if it has.
+    one_by_one: Option<usize>,
+
     /// Which pane keys go to.
     focus: Focus,
 
@@ -67,19 +108,31 @@ pub struct App {
     overlay: Option<Overlay>,
 
     /// What the worker is doing, newest last, as the top bar shows it.
-    pending: Vec<&'static str>,
+    pending: Vec<Pending>,
 
     /// A message for the status bar, until it expires.
     notice: Option<Notice>,
 
     /// The active search of the open mailbox.
-    search: Option<String>,
+    search: Option<Query>,
+
+    /// The next page of what the backend found for the search, if there is more.
+    found_next: Option<usize>,
+
+    /// The mailbox shown, `None` before the first is opened.
+    opened: Option<String>,
+
+    /// Whether the list has just been opened, so newer mail may still move the selection up.
+    untouched: bool,
 
     /// The mailbox to open once mailboxes are listed, from `--mailbox`.
     initial_mailbox: Option<String>,
 
     /// When the open mailbox was last listed or checked.
     last_check: Instant,
+
+    /// When the mailboxes were last counted.
+    last_count: Instant,
 
     /// Frames drawn, which turn the spinner.
     tick: usize,
@@ -88,30 +141,97 @@ pub struct App {
     quit: bool,
 }
 
+/// What an answer settles.
+enum Awaiting {
+    /// The errand with this number.
+    Errand(i64),
+
+    /// An entry an earlier run left in the journal.
+    LeftOver(i64),
+
+    /// A flag change shown before it was confirmed.
+    Flag(EffectId),
+
+    /// The draft under review, saved.
+    Draft,
+
+    /// A message to show.
+    Read(MessageRef),
+
+    /// A message fetched ahead.
+    Ahead(MessageRef),
+
+    /// A listing.
+    Listing(Listing),
+}
+
+/// A request not answered yet.
+struct Pending {
+    /// Its ticket.
+    ticket: Ticket,
+
+    /// What the top bar says while it runs.
+    doing: &'static str,
+
+    /// The lane it runs on.
+    lane: Lane,
+}
+
 impl App {
-    /// An app on `account`, opening `mailbox` first when given; it asks for the mailboxes at once.
-    pub fn new(account: AccountSpec, mailbox: Option<String>) -> Self {
+    /// An app on `account`, opening `mailbox` first when given. It shows what was kept from the
+    /// last run at once, and asks for the mailboxes.
+    #[expect(clippy::too_many_lines, reason = "one line per field")]
+    pub fn new(account: &AccountSpec, settings: Settings, mailbox: Option<String>) -> Self {
         let name = account.account.clone().unwrap_or_else(|| "default".into());
+        let (boxes, trouble) = open_boxes(account.database.as_deref(), &name);
+        let views = settings.views.as_ref();
         let mut app = Self {
             config: account.config.clone(),
+            database: account.database.clone(),
+            boxes,
+            outbox: Outbox::default(),
+            opening: Opening::default(),
+            awaiting: HashMap::new(),
+            latest: Ticket::default(),
             worker: Worker::spawn(account),
-            sidebar: Sidebar::new(name),
+            sidebar: Sidebar::new(
+                name,
+                views.map_or_else(View::standard, |views| View::all(views)),
+            ),
             list: EnvelopeList::loading("Inbox".into()),
             reader: Reader::default(),
             drafting: Drafting::default(),
+            stacked: settings.list.reader == ReaderPlace::Below,
+            one_by_one: None,
             focus: Focus::List,
             overlay: None,
             pending: Vec::new(),
-            notice: None,
+            notice: trouble.map(Notice::error),
             search: None,
+            found_next: None,
+            opened: None,
+            untouched: true,
             initial_mailbox: mailbox,
             last_check: Instant::now(),
+            last_count: Instant::now(),
             tick: 0,
             quit: false,
+            settings,
         };
-        app.set_focus(Focus::List);
-        app.request("Loading mailboxes", Request::Mailboxes);
+        app.start();
         app
+    }
+
+    /// Shows what is kept of the account, and asks the backend for its mailboxes.
+    fn start(&mut self) {
+        self.list.set_up(self.settings.list);
+        self.set_focus(Focus::List);
+        let kept = self.boxes.store.mailboxes();
+        let kept = self.boxes.settle(kept).unwrap_or_default();
+        if !kept.is_empty() {
+            self.show_mailboxes(kept);
+        }
+        self.request("Loading mailboxes", Request::Mailboxes);
     }
 
     /// Runs until the user quits: draw, take worker answers, take a key, then housekeeping.
@@ -125,20 +245,59 @@ impl App {
             }
             self.housekeeping();
         }
+        self.finish_writes();
         Ok(())
+    }
+
+    /// Sends what still waits and lets the worker finish, so quitting loses nothing. What is
+    /// scheduled for later stays in the journal.
+    pub(super) fn finish_writes(&mut self) {
+        self.send_waiting();
+        let deadline = Instant::now() + QUIT_TIMEOUT;
+        while self.writing() && Instant::now() < deadline {
+            self.take_responses();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Whether a change to mail is still on its way to the backend.
+    fn writing(&self) -> bool {
+        self.pending
+            .iter()
+            .any(|pending| pending.lane == Lane::Write)
+    }
+
+    /// What the user is waiting for, newest first; background work goes unmentioned.
+    fn doing(&self) -> Option<&'static str> {
+        let mut newest = self.pending.iter().rev();
+        newest
+            .find(|pending| pending.lane != Lane::Background)
+            .map(|pending| pending.doing)
     }
 
     /// Sends a request, naming it in the top bar until it is answered.
     fn request(&mut self, doing: &'static str, request: Request) {
-        self.pending.push(doing);
-        self.worker.send(request);
+        let _untracked = self.track(doing, request);
+    }
+
+    /// As [`Self::request`], answering the ticket the answer will carry.
+    fn track(&mut self, doing: &'static str, request: Request) -> Ticket {
+        let lane = request.lane();
+        let ticket = self.worker.send(request);
+        self.latest = ticket;
+        self.pending.push(Pending {
+            ticket,
+            doing,
+            lane,
+        });
+        ticket
     }
 
     /// Folds in every answer that has arrived.
     fn take_responses(&mut self) {
-        while let Some(response) = self.worker.try_recv() {
-            self.pending.pop();
-            self.on_response(response);
+        while let Some((ticket, response)) = self.worker.try_recv() {
+            self.pending.retain(|pending| pending.ticket != ticket);
+            self.on_response(ticket, response);
         }
     }
 
@@ -166,15 +325,19 @@ impl App {
         }
     }
 
-    /// Turns the spinner, expires the notice, and checks for new mail when idle.
+    /// Turns the spinner, expires the notice, and does what has come due.
     fn housekeeping(&mut self) {
         self.tick = self.tick.wrapping_add(1);
         if self.notice.as_ref().is_some_and(Notice::expired) {
             self.notice = None;
         }
-        let idle = self.pending.is_empty() && self.search.is_none();
-        if idle && self.last_check.elapsed() > CHECK_EVERY {
-            self.check_for_mail();
+        self.send_due();
+        self.mark_seen_when_due();
+        self.check_when_due();
+        self.boxes
+            .prune(self.pending.first().map(|pending| pending.ticket));
+        if let Some(trouble) = self.boxes.take_trouble() {
+            self.error(format!("Local copy: {trouble}"));
         }
     }
 
@@ -186,6 +349,20 @@ impl App {
     /// Says something failed.
     fn error(&mut self, text: impl Into<String>) {
         self.notice = Some(Notice::error(text));
+    }
+}
+
+/// The mailboxes kept at `database` for `account`. Without a database that opens, they are kept in
+/// memory for this run; the second value then says what went wrong.
+fn open_boxes(database: Option<&Path>, account: &str) -> (Boxes, Option<String>) {
+    let in_memory = || Store::in_memory(account).expect("SQLite opens a database in memory");
+    match database.map(|path| Store::open(path, account)) {
+        None => (Boxes::new(in_memory()), None),
+        Some(Ok(store)) => (Boxes::new(store), None),
+        Some(Err(error)) => {
+            let trouble = format!("Nothing will be kept for next time: {error:#}");
+            (Boxes::new(in_memory()), Some(trouble))
+        }
     }
 }
 
@@ -201,30 +378,38 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::demo::{self, Store};
+    use crate::demo::{self, Store as DemoStore};
     use crate::ui::test_support::text;
 
     /// The app on a demo account dated in mid-2020, with its first mailbox and message loaded.
-    fn app() -> (TempDir, App) {
+    pub(super) fn app() -> (TempDir, App) {
         let dir = TempDir::new().expect("a temporary directory");
         let now = date(2020, 6, 15)
             .at(12, 0, 0, 0)
             .to_zoned_datetime(TimeZone::system())
             .expect("a fixed time");
-        let config = demo::create_at(dir.path(), Store::Maildir, &now).expect("the demo");
-        let mut app = App::new(
-            AccountSpec {
-                config: vec![config],
-                account: Some("demo".into()),
-            },
-            None,
-        );
+        let config = demo::create_at(dir.path(), DemoStore::Maildir, &now).expect("the demo");
+        let mut app = App::new(&spec(config), settings(), None);
         settle(&mut app);
         (dir, app)
     }
 
+    /// The demo account of the Himalaya config at `config`, its copy kept beside it.
+    pub(super) fn spec(config: PathBuf) -> AccountSpec {
+        AccountSpec {
+            database: Some(config.with_file_name("nitidus.db")),
+            config: vec![config],
+            account: Some("demo".into()),
+        }
+    }
+
+    /// The default settings, but a message counts as read as soon as it is shown.
+    pub(super) fn settings() -> Settings {
+        toml::from_str("read.seen-after = 0").expect("settings")
+    }
+
     /// Folds in answers until nothing is pending, or ten seconds pass.
-    fn settle(app: &mut App) {
+    pub(super) fn settle(app: &mut App) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !app.pending.is_empty() && Instant::now() < deadline {
             app.take_responses();
@@ -233,7 +418,7 @@ mod tests {
     }
 
     /// Presses `keys` in turn, settling after each.
-    fn press(app: &mut App, keys: &str) {
+    pub(super) fn press(app: &mut App, keys: &str) {
         for c in keys.chars() {
             app.on_key(KeyEvent::from(KeyCode::Char(c)));
             settle(app);

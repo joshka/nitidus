@@ -1,0 +1,284 @@
+//! Keeping the copies of mailboxes up to date: a first page often, a whole listing when the copy is
+//! known to be missing something, and a search on the backend when envelopes can't answer it.
+
+use std::time::Instant;
+
+use super::triage::plural;
+use super::{App, Awaiting};
+use crate::mail::{EnvelopePage, Mailbox, PageQuery, Role};
+use crate::model::{Extent, Query};
+use crate::ui::envelope_list::{Keep, Loading};
+use crate::worker::{Lane, Listing, ListingPurpose, Request, Ticket};
+
+impl App {
+    /// Lists the open mailbox's first page: at once when nothing is shown yet, else quietly.
+    pub(super) fn check_open_mailbox(&mut self) {
+        self.last_check = Instant::now();
+        let mailbox = self.mailbox();
+        let purpose = if self.boxes.load(&mailbox) {
+            ListingPurpose::Check
+        } else {
+            ListingPurpose::Open
+        };
+        self.ask_for(PageQuery::first(mailbox, None), purpose);
+    }
+
+    /// Checks for new mail once enough time has passed, unless the last check is still running.
+    pub(super) fn check_when_due(&mut self) {
+        let every = self.settings.sync.check_every();
+        let busy = self
+            .pending
+            .iter()
+            .any(|pending| pending.lane == Lane::Background);
+        if busy || self.opened.is_none() || self.last_check.elapsed() < every {
+            return;
+        }
+        self.check_open_mailbox();
+        let inbox = self.sidebar.find(Role::Inbox).map(|inbox| inbox.id.clone());
+        if let Some(inbox) = inbox.filter(|inbox| *inbox != self.mailbox()) {
+            self.check_mailbox(inbox);
+        }
+        if self.last_count.elapsed() >= super::COUNT_EVERY {
+            self.count_mailboxes();
+        }
+    }
+
+    /// Checks another mailbox something was moved to, if there is a copy of it to keep right.
+    pub(super) fn check_mailbox(&mut self, mailbox: String) {
+        if self.boxes.load(&mailbox) {
+            self.ask_for(PageQuery::first(mailbox, None), ListingPurpose::Check);
+        }
+    }
+
+    /// Lists the whole open mailbox again, and searches again.
+    pub(super) fn refresh(&mut self) {
+        self.check_open_mailbox();
+        self.list_all(self.mailbox());
+        self.search_backend();
+        self.count_mailboxes();
+    }
+
+    /// Lists the whole of `mailbox` in the background, unless that is under way.
+    fn list_all(&mut self, mailbox: String) {
+        if self.boxes.start_pass(&mailbox) {
+            self.ask_for(PageQuery::whole(mailbox), ListingPurpose::Pass);
+        }
+    }
+
+    /// Asks the backend to search the open mailbox, when envelopes alone can't answer.
+    pub(super) fn search_backend(&mut self) {
+        let mailbox = self.mailbox();
+        let complete = self.boxes.is_complete(&mailbox);
+        let beyond = self
+            .search
+            .as_ref()
+            .filter(|query| !query.is_local() || !complete);
+        if let Some(query) = beyond {
+            let query = PageQuery::first(mailbox, Some(query.text().to_owned()));
+            self.list.loading = Loading::More;
+            self.ask_for(query, ListingPurpose::Search);
+        }
+    }
+
+    /// Lists the next page of what the backend found, when the selection nears the end.
+    pub(super) fn find_more_if_near_end(&mut self) {
+        let idle = self.list.loading == Loading::Idle && self.list.near_end();
+        let Some(page) = self.found_next.filter(|_| idle && self.boxes.shows_found()) else {
+            return;
+        };
+        let search = self.search.as_ref().map(|query| query.text().to_owned());
+        self.list.loading = Loading::More;
+        let query = PageQuery::first(self.mailbox(), search).at_page(page);
+        self.ask_for(query, ListingPurpose::Search);
+    }
+
+    /// Sends a listing, remembered so a failure can be put right.
+    fn ask_for(&mut self, query: PageQuery, purpose: ListingPurpose) {
+        let doing = if purpose == ListingPurpose::Search {
+            "Searching"
+        } else {
+            "Loading messages"
+        };
+        let listing = Listing { query, purpose };
+        let ticket = self.track(doing, Request::Envelopes(listing.clone()));
+        self.awaiting.insert(ticket, Awaiting::Listing(listing));
+    }
+
+    /// A page arrived.
+    pub(super) fn listed(&mut self, asked: Ticket, listing: &Listing, page: EnvelopePage) {
+        self.sidebar.offline = false;
+        match listing.purpose {
+            ListingPurpose::Open | ListingPurpose::Check => self.first_page(asked, listing, page),
+            ListingPurpose::Pass => self.pass_page(asked, listing, page),
+            ListingPurpose::Search => self.found_page(listing, page),
+        }
+    }
+
+    /// A first page: say what arrived, and list the rest when the copy is missing some.
+    fn first_page(&mut self, asked: Ticket, listing: &Listing, page: EnvelopePage) {
+        let mailbox = &listing.query.mailbox;
+        let known = self.boxes.load(mailbox);
+        let news = self.boxes.first_page(mailbox, asked, page);
+        if news.incomplete {
+            self.list_all(mailbox.clone());
+        }
+        let untouched = std::mem::take(&mut self.untouched) && self.list.at_top();
+        if *mailbox == self.mailbox() {
+            self.show_list_keeping(if untouched { Keep::Top } else { Keep::Place });
+        } else {
+            self.recount();
+        }
+        let (returned, arrived): (Vec<_>, Vec<_>) = news
+            .arrived
+            .into_iter()
+            .partition(|envelope| self.outbox.came_back(envelope));
+        if let Some(envelope) = returned.first().filter(|_| *mailbox == self.mailbox()) {
+            self.list.select(&envelope.id);
+            self.open_current();
+        }
+        let arrived = arrived.len();
+        if known && arrived > 0 && !untouched && self.is_inbox(mailbox) {
+            self.info(format!("{arrived} new message{}", plural(arrived)));
+        }
+    }
+
+    /// A page of a whole listing: ask for the next, unless that was the last.
+    fn pass_page(&mut self, asked: Ticket, listing: &Listing, page: EnvelopePage) {
+        let mailbox = &listing.query.mailbox;
+        let limit = self.settings.sync.limit;
+        let (_, goes_on) = self.boxes.pass_page(mailbox, asked, page, limit);
+        if goes_on {
+            let next = listing.query.at_page(listing.query.page + 1);
+            self.ask_for(next, ListingPurpose::Pass);
+        }
+        let local = self.search.as_ref().is_none_or(Query::is_local);
+        if local && self.boxes.is_complete(&self.mailbox()) {
+            self.boxes.close_search();
+            self.found_next = None;
+        }
+        if *mailbox == self.mailbox() {
+            self.show_list();
+        } else {
+            self.recount();
+        }
+    }
+
+    /// Search results, dropped when another search or mailbox was opened meanwhile.
+    fn found_page(&mut self, listing: &Listing, page: EnvelopePage) {
+        let search = self.search.as_ref().map(|query| query.text().to_owned());
+        let shown = PageQuery::first(self.mailbox(), search);
+        if !listing.query.same_listing(&shown) {
+            return;
+        }
+        self.found_next = page.next_page.is_some().then_some(listing.query.page + 1);
+        self.boxes.show_found(listing.query.page, page.envelopes);
+        self.list.loading = Loading::Idle;
+        self.show_list();
+    }
+
+    /// A listing failed: the connection is down, or the mailbox is gone.
+    pub(super) fn listing_failed(&mut self, listing: &Listing) {
+        self.list.loading = Loading::Idle;
+        match listing.purpose {
+            ListingPurpose::Pass => self.boxes.abandon_pass(&listing.query.mailbox),
+            ListingPurpose::Open | ListingPurpose::Check => self.sidebar.offline = true,
+            ListingPurpose::Search => {}
+        }
+    }
+
+    /// Shows the open mailbox or search as it stands, keeping the selection where it is.
+    pub(super) fn show_list(&mut self) {
+        self.show_list_keeping(Keep::Place);
+    }
+
+    /// Shows the open mailbox or search as it stands.
+    pub(super) fn show_list_keeping(&mut self, keep: Keep) {
+        let mailbox = self.mailbox();
+        let open = self.list.current().map(|envelope| envelope.id.as_str());
+        let envelopes = self.boxes.visible(&mailbox, self.search.as_ref(), open);
+        let known = self.boxes.load(&mailbox);
+        self.list.extent = self.extent(&mailbox);
+        if known && self.list.loading == Loading::FirstPage {
+            self.list.loading = Loading::Idle;
+        }
+        self.list.show(envelopes, keep);
+        self.recount();
+        self.open_current();
+    }
+
+    /// Whether the list holds all it stands for.
+    fn extent(&self, mailbox: &str) -> Extent {
+        let whole = if self.boxes.shows_found() {
+            self.found_next.is_none()
+        } else {
+            self.boxes.is_complete(mailbox)
+        };
+        if whole { Extent::Whole } else { Extent::Part }
+    }
+
+    /// Counts the sidebar's views and mailboxes from their copies.
+    pub(super) fn recount(&mut self) {
+        if let Some(inbox) = self.sidebar.find(Role::Inbox).map(|inbox| inbox.id.clone()) {
+            let queries = self.sidebar.view_queries();
+            if let Some(counts) = self.boxes.counts(&inbox, &queries) {
+                self.sidebar.set_view_counts(&counts);
+            }
+        }
+        let unread: Vec<(String, usize)> = self
+            .sidebar
+            .mailboxes()
+            .iter()
+            .filter_map(|mailbox| Some((mailbox.id.clone(), self.boxes.unread(&mailbox.id)?)))
+            .collect();
+        for (mailbox, unread) in unread {
+            self.sidebar.set_unread(mailbox, unread);
+        }
+    }
+
+    /// Asks the backend how many unread messages each mailbox has.
+    pub(super) fn count_mailboxes(&mut self) {
+        self.last_count = Instant::now();
+        self.request("Counting", Request::Counts);
+    }
+
+    /// Counts arrived. A mailbox the backend doesn't count is listed instead, which only a local
+    /// backend declines.
+    pub(super) fn mailboxes_counted(&mut self, mailboxes: Vec<Mailbox>) {
+        for mailbox in mailboxes {
+            match mailbox.unread {
+                Some(unread) => self.sidebar.set_unread(mailbox.id, unread),
+                None if !self.boxes.load(&mailbox.id) => self.list_all(mailbox.id),
+                None => {}
+            }
+        }
+        self.recount();
+    }
+
+    /// The mailboxes arrived: keep them for next time, show them, count them, and finish what an
+    /// earlier run left undone.
+    pub(super) fn mailboxes_listed(&mut self, mailboxes: Vec<Mailbox>) {
+        let kept = self.boxes.store.keep_mailboxes(&mailboxes);
+        self.boxes.settle(kept);
+        self.show_mailboxes(mailboxes);
+        self.count_mailboxes();
+        self.finish_left_over();
+    }
+
+    /// Shows `mailboxes`, opening the one asked for on the command line, else keeping the open one.
+    pub(super) fn show_mailboxes(&mut self, mailboxes: Vec<Mailbox>) {
+        self.sidebar.set_mailboxes(mailboxes);
+        if let Some(name) = self.initial_mailbox.take() {
+            self.sidebar.select_named(&name);
+        }
+        if self.opened.as_ref() != Some(&self.mailbox()) {
+            self.open_mailbox();
+        }
+    }
+
+    /// Whether `mailbox` is the inbox.
+    fn is_inbox(&self, mailbox: &str) -> bool {
+        self.sidebar
+            .find(Role::Inbox)
+            .is_some_and(|inbox| inbox.id == mailbox)
+    }
+}

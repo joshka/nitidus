@@ -2,7 +2,8 @@
 
 use ratatui::crossterm::event::KeyEvent;
 
-use super::App;
+use super::action::Action;
+use super::{App, keymap};
 use crate::mail::Selection;
 use crate::ui::overlay::{Confirm, Outcome, Picker, Prompt};
 
@@ -13,6 +14,15 @@ pub enum Overlay {
 
     /// A list to pick from.
     Picker(Picker<String>, PickFor),
+
+    /// Every command, by name.
+    Palette(Picker<Action>),
+
+    /// Where a second key goes, after `g`.
+    Go,
+
+    /// Groups of messages to mark, by id.
+    Similar(Picker<Vec<String>>),
 
     /// A line of text to type.
     Prompt(Prompt, PromptFor),
@@ -45,6 +55,9 @@ pub enum PromptFor {
     /// A search of the open mailbox.
     Search,
 
+    /// The name to save the active search under.
+    SaveView,
+
     /// The name of a mailbox to create.
     CreateMailbox,
 
@@ -63,6 +76,9 @@ pub enum ConfirmFor {
     /// Deleting the mailbox with this id.
     DeleteMailbox(String),
 
+    /// Opening this unsubscribe page.
+    Unsubscribe(String),
+
     /// Throwing the draft away.
     Discard,
 }
@@ -73,6 +89,9 @@ impl App {
         match overlay {
             Overlay::Help => {}
             Overlay::Picker(picker, purpose) => self.on_picker_key(picker, purpose, key),
+            Overlay::Palette(picker) => self.on_palette_key(picker, key),
+            Overlay::Go => self.on_go_key(key),
+            Overlay::Similar(picker) => self.on_similar_key(picker, key),
             Overlay::Prompt(prompt, purpose) => self.on_prompt_key(prompt, purpose, key),
             Overlay::Confirm(confirm, purpose) => self.on_confirm_key(confirm, purpose, key),
         }
@@ -84,6 +103,30 @@ impl App {
             Outcome::Open => self.overlay = Some(Overlay::Picker(picker, purpose)),
             Outcome::Cancelled => {}
             Outcome::Done(choice) => self.picked(purpose, choice),
+        }
+    }
+
+    /// Shows every command, to find by typing.
+    pub(super) fn open_palette(&mut self) {
+        let picker = Picker::new("Run a command", keymap::commands());
+        self.overlay = Some(Overlay::Palette(picker));
+    }
+
+    /// A key for the command palette, which runs the chosen command.
+    fn on_palette_key(&mut self, mut picker: Picker<Action>, key: KeyEvent) {
+        match picker.handle(key) {
+            Outcome::Open => self.overlay = Some(Overlay::Palette(picker)),
+            Outcome::Cancelled => {}
+            Outcome::Done(action) => self.perform(action),
+        }
+    }
+
+    /// A key for the picker of similar messages.
+    fn on_similar_key(&mut self, mut picker: Picker<Vec<String>>, key: KeyEvent) {
+        match picker.handle(key) {
+            Outcome::Open => self.overlay = Some(Overlay::Similar(picker)),
+            Outcome::Cancelled => {}
+            Outcome::Done(ids) => self.list.mark(ids),
         }
     }
 
@@ -110,7 +153,7 @@ impl App {
         match purpose {
             PickFor::MoveTo => self.move_to(choice),
             PickFor::CopyTo => self.copy_to(choice),
-            PickFor::Account => self.switch_account(choice),
+            PickFor::Account => self.switch_account(&choice),
             PickFor::Link | PickFor::File => self.open_target(&choice),
         }
     }
@@ -119,6 +162,7 @@ impl App {
     fn prompted(&mut self, purpose: PromptFor, text: String) {
         match purpose {
             PromptFor::Search => self.search_for(text),
+            PromptFor::SaveView => self.save_view(&text),
             PromptFor::CreateMailbox => self.create_mailbox(text),
             PromptFor::RenameMailbox(mailbox) => self.rename_mailbox(mailbox, text),
             PromptFor::Attach => self.attach(&text),
@@ -128,8 +172,9 @@ impl App {
     /// Acts on a yes.
     fn confirmed(&mut self, purpose: ConfirmFor) {
         match purpose {
-            ConfirmFor::DeleteForever(selection) => self.delete(selection),
+            ConfirmFor::DeleteForever(selection) => self.send_delete(&selection),
             ConfirmFor::DeleteMailbox(mailbox) => self.delete_mailbox(mailbox),
+            ConfirmFor::Unsubscribe(link) => self.open_target(&link),
             ConfirmFor::Discard => self.discard_draft(),
         }
     }

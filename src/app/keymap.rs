@@ -71,6 +71,9 @@ pub enum Context {
     /// The reader has focus.
     Reader,
 
+    /// Going through messages one at a time; keys are the reader's, hints differ.
+    OneByOne,
+
     /// A draft is under review.
     Draft,
 }
@@ -84,6 +87,15 @@ const GLOBAL: &[Binding] = &[
     bind(&[ch('A')], Action::General(General::Accounts)),
     bind(&[ch('T')], Action::General(General::ToggleThreads)),
     bind(&[ch('C')], Action::General(General::ToggleCompact)),
+    bind(&[ch('W')], Action::General(General::ToggleLayout)),
+    bind(&[ch('t')], Action::General(General::ToggleSubjects)),
+    bind(&[ch('v')], Action::General(General::SaveView)),
+    bind(&[ch('u')], Action::General(General::Undo)),
+    bind(&[ch(':')], Action::General(General::Palette)),
+    bind(&[ch('g')], Action::General(General::Go)),
+    bind(&[ch('i')], Action::General(General::ToggleFocus)),
+    bind(&[ch('b')], Action::General(General::ToggleBundles)),
+    bind(&[ch('z')], Action::General(General::ToggleFold)),
     bind(&[named(KeyCode::Esc)], Action::General(General::Back)),
     bind(&[ch('c')], Action::Compose(ComposeAction::New)),
 ];
@@ -95,10 +107,7 @@ const NAVIGATION: &[Binding] = &[
         Action::Move(Movement::Down),
     ),
     bind(&[ch('k'), named(KeyCode::Up)], Action::Move(Movement::Up)),
-    bind(
-        &[ch('g'), named(KeyCode::Home)],
-        Action::Move(Movement::Top),
-    ),
+    bind(&[named(KeyCode::Home)], Action::Move(Movement::Top)),
     bind(
         &[ch('G'), named(KeyCode::End)],
         Action::Move(Movement::Bottom),
@@ -136,6 +145,7 @@ const LIST: &[Binding] = &[
     bind(&[named(KeyCode::Enter)], Action::List(ListAction::Open)),
     bind(&[ch('x'), ch(' ')], Action::List(ListAction::ToggleMark)),
     bind(&[ch('V')], Action::List(ListAction::MarkAll)),
+    bind(&[ch('*')], Action::List(ListAction::MarkSimilar)),
 ];
 
 /// Keys of the reader.
@@ -159,7 +169,18 @@ const MESSAGE: &[Binding] = &[
     bind(&[ch('e')], Action::Compose(ComposeAction::EditDraft)),
     bind(&[ch('o')], Action::Read(ReadAction::OpenAttachments)),
     bind(&[ch('S')], Action::Read(ReadAction::SaveAttachments)),
+    bind(&[ch('.')], Action::Read(ReadAction::Suggested)),
+    bind(&[ch('U')], Action::Read(ReadAction::Unsubscribe)),
     bind(&[ch('L')], Action::Read(ReadAction::Links)),
+    bind(&[ch('1')], Action::Read(ReadAction::Link(1))),
+    bind(&[ch('2')], Action::Read(ReadAction::Link(2))),
+    bind(&[ch('3')], Action::Read(ReadAction::Link(3))),
+    bind(&[ch('4')], Action::Read(ReadAction::Link(4))),
+    bind(&[ch('5')], Action::Read(ReadAction::Link(5))),
+    bind(&[ch('6')], Action::Read(ReadAction::Link(6))),
+    bind(&[ch('7')], Action::Read(ReadAction::Link(7))),
+    bind(&[ch('8')], Action::Read(ReadAction::Link(8))),
+    bind(&[ch('9')], Action::Read(ReadAction::Link(9))),
     bind(&[ch('B')], Action::Read(ReadAction::Browser)),
     bind(&[ch('H')], Action::Read(ReadAction::Source)),
 ];
@@ -221,6 +242,7 @@ const LIST_HINTS: &[Hint] = &[
 const MARKED_HINTS: &[Hint] = &[
     (&[Action::List(ListAction::ToggleMark)], "mark"),
     (&[Action::List(ListAction::MarkAll)], "all"),
+    (&[Action::List(ListAction::MarkSimilar)], "alike"),
     (&[Action::Triage(Triage::ToggleSeen)], "read"),
     (&[Action::Triage(Triage::ToggleFlag)], "flag"),
     (&[Action::Triage(Triage::Archive)], "archive"),
@@ -250,6 +272,32 @@ const READER_HINTS: &[Hint] = &[
     (&[Action::General(General::Help)], "help"),
 ];
 
+/// Scrolling alone, where there is one pane and no focus to move.
+const SCROLL: &[Binding] = &[
+    bind(
+        &[ch('j'), named(KeyCode::Down)],
+        Action::Move(Movement::Down),
+    ),
+    bind(&[ch('k'), named(KeyCode::Up)], Action::Move(Movement::Up)),
+];
+
+/// Hints while going through messages one at a time.
+const ONE_BY_ONE_HINTS: &[Hint] = &[
+    (&[Action::Triage(Triage::Archive)], "archive"),
+    (&[Action::Triage(Triage::Delete)], "delete"),
+    (&[Action::Triage(Triage::MoveTo)], "move"),
+    (&[Action::Triage(Triage::ToggleFlag)], "flag"),
+    (&[Action::Compose(ComposeAction::Reply)], "reply"),
+    (
+        &[
+            Action::List(ListAction::NextMessage),
+            Action::List(ListAction::PreviousMessage),
+        ],
+        "skip/back",
+    ),
+    (&[Action::General(General::Back)], "stop"),
+];
+
 /// Hints on the draft review screen.
 const DRAFT_HINTS: &[Hint] = &[
     (&[Action::Draft(DraftAction::Send)], "send"),
@@ -275,7 +323,7 @@ const HELP: &[(&str, &[HelpLine])] = &[
             (
                 Context::List,
                 &[Action::Move(Movement::Top), Action::Move(Movement::Bottom)],
-                "first / last",
+                "first / last (also g g)",
             ),
             (
                 Context::List,
@@ -287,6 +335,17 @@ const HELP: &[(&str, &[HelpLine])] = &[
                 "switch pane",
             ),
             (Context::List, &[Action::List(ListAction::Open)], "open"),
+            (Context::List, &[Action::General(General::Go)], "go to…"),
+            (
+                Context::List,
+                &[Action::General(General::Palette)],
+                "find a command",
+            ),
+            (
+                Context::List,
+                &[Action::General(General::ToggleFocus)],
+                "one message at a time",
+            ),
             (
                 Context::List,
                 &[Action::General(General::Back)],
@@ -321,6 +380,7 @@ const HELP: &[(&str, &[HelpLine])] = &[
                 ],
                 "archive / delete",
             ),
+            (Context::List, &[Action::General(General::Undo)], "undo"),
             (
                 Context::List,
                 &[
@@ -339,6 +399,11 @@ const HELP: &[(&str, &[HelpLine])] = &[
             ),
             (
                 Context::List,
+                &[Action::List(ListAction::MarkSimilar)],
+                "mark messages like this",
+            ),
+            (
+                Context::List,
                 &[Action::General(General::ToggleThreads)],
                 "thread view",
             ),
@@ -346,6 +411,26 @@ const HELP: &[(&str, &[HelpLine])] = &[
                 Context::List,
                 &[Action::General(General::ToggleCompact)],
                 "compact rows",
+            ),
+            (
+                Context::List,
+                &[Action::General(General::ToggleLayout)],
+                "reader below / beside",
+            ),
+            (
+                Context::List,
+                &[Action::General(General::ToggleSubjects)],
+                "tidy / full subjects",
+            ),
+            (
+                Context::List,
+                &[Action::General(General::ToggleFold)],
+                "unfold / fold bundle",
+            ),
+            (
+                Context::List,
+                &[Action::General(General::ToggleBundles)],
+                "bundle notifications",
             ),
         ],
     ),
@@ -398,6 +483,22 @@ const HELP: &[(&str, &[HelpLine])] = &[
             ),
             (
                 Context::List,
+                &[
+                    Action::Read(ReadAction::Link(1)),
+                    Action::Read(ReadAction::Link(9)),
+                ],
+                "first … ninth link",
+            ),
+            (
+                Context::List,
+                &[
+                    Action::Read(ReadAction::Suggested),
+                    Action::Read(ReadAction::Unsubscribe),
+                ],
+                "copy code or open page / unsubscribe",
+            ),
+            (
+                Context::List,
                 &[Action::Read(ReadAction::Source)],
                 "message source",
             ),
@@ -407,6 +508,11 @@ const HELP: &[(&str, &[HelpLine])] = &[
         "Mailboxes",
         &[
             (Context::List, &[Action::General(General::Search)], "search"),
+            (
+                Context::List,
+                &[Action::General(General::SaveView)],
+                "save search as a view",
+            ),
             (
                 Context::List,
                 &[Action::General(General::Refresh)],
@@ -431,6 +537,104 @@ const HELP: &[(&str, &[HelpLine])] = &[
     ),
 ];
 
+/// Every command the palette offers, by name; its key comes from the bindings.
+const COMMANDS: &[(Action, &str)] = &[
+    (Action::Compose(ComposeAction::New), "Compose a message"),
+    (Action::Compose(ComposeAction::Reply), "Reply to the sender"),
+    (
+        Action::Compose(ComposeAction::ReplyAll),
+        "Reply to everyone",
+    ),
+    (Action::Compose(ComposeAction::Forward), "Forward"),
+    (Action::Compose(ComposeAction::EditDraft), "Edit this draft"),
+    (Action::Triage(Triage::Archive), "Archive"),
+    (Action::Triage(Triage::Delete), "Delete"),
+    (Action::Triage(Triage::MoveTo), "Move to a mailbox"),
+    (Action::Triage(Triage::CopyTo), "Copy to a mailbox"),
+    (Action::Triage(Triage::ToggleSeen), "Mark read or unread"),
+    (Action::Triage(Triage::ToggleFlag), "Flag or unflag"),
+    (Action::List(ListAction::ToggleMark), "Mark this message"),
+    (Action::List(ListAction::MarkAll), "Mark every message"),
+    (Action::Read(ReadAction::Links), "Open a link"),
+    (
+        Action::Read(ReadAction::OpenAttachments),
+        "Open attachments",
+    ),
+    (
+        Action::Read(ReadAction::SaveAttachments),
+        "Save attachments",
+    ),
+    (Action::Read(ReadAction::Browser), "Open in the browser"),
+    (Action::Read(ReadAction::Source), "Show the message source"),
+    (Action::General(General::Search), "Search this mailbox"),
+    (Action::General(General::Refresh), "Refresh"),
+    (Action::General(General::ToggleThreads), "Group by thread"),
+    (
+        Action::General(General::ToggleCompact),
+        "One line per message",
+    ),
+    (Action::General(General::Undo), "Undo"),
+    (
+        Action::General(General::ToggleBundles),
+        "Bundle notifications",
+    ),
+    (
+        Action::General(General::ToggleFold),
+        "Unfold or fold this bundle",
+    ),
+    (
+        Action::General(General::ToggleLayout),
+        "Reader below or beside",
+    ),
+    (
+        Action::General(General::ToggleSubjects),
+        "Tidy or full subjects",
+    ),
+    (
+        Action::General(General::ToggleFocus),
+        "One message at a time",
+    ),
+    (
+        Action::General(General::SaveView),
+        "Save this search as a view",
+    ),
+    (
+        Action::List(ListAction::MarkSimilar),
+        "Mark messages like this",
+    ),
+    (
+        Action::Read(ReadAction::Suggested),
+        "Copy code or open page",
+    ),
+    (Action::Read(ReadAction::Unsubscribe), "Unsubscribe"),
+    (Action::Mailbox(MailboxAction::Create), "New mailbox"),
+    (
+        Action::Mailbox(MailboxAction::Rename),
+        "Rename this mailbox",
+    ),
+    (
+        Action::Mailbox(MailboxAction::Delete),
+        "Delete this mailbox",
+    ),
+    (Action::General(General::Accounts), "Switch account"),
+    (Action::General(General::Help), "Show every key"),
+    (Action::General(General::Quit), "Quit"),
+];
+
+/// The palette's choices: each command with its key, where it has one outside its own pane.
+pub fn commands() -> Vec<(String, Action)> {
+    let key = |action: Action| {
+        [Context::List, Context::Sidebar]
+            .iter()
+            .find_map(|context| context.first_key(action))
+            .map_or_default(Key::label)
+    };
+    COMMANDS
+        .iter()
+        .map(|&(action, name)| (format!("{name:<34}{:>8}", key(action)), action))
+        .collect()
+}
+
 impl Context {
     /// The tables consulted in this context, first match winning.
     fn tables(self) -> &'static [&'static [Binding]] {
@@ -438,6 +642,7 @@ impl Context {
             Self::Sidebar => &[SIDEBAR, NAVIGATION, GLOBAL],
             Self::List | Self::Marked => &[LIST, MESSAGE, NAVIGATION, GLOBAL],
             Self::Reader => &[READER, MESSAGE, NAVIGATION, GLOBAL],
+            Self::OneByOne => &[READER, MESSAGE, SCROLL, GLOBAL],
             Self::Draft => &[DRAFT],
         }
     }
@@ -458,6 +663,7 @@ impl Context {
             Self::List => LIST_HINTS,
             Self::Marked => MARKED_HINTS,
             Self::Reader => READER_HINTS,
+            Self::OneByOne => ONE_BY_ONE_HINTS,
             Self::Draft => DRAFT_HINTS,
         };
         hints
@@ -601,6 +807,17 @@ mod tests {
         }
 
         assert_eq!(repeats, Vec::<String>::new());
+    }
+
+    #[test]
+    fn every_command_in_the_palette_shows_a_key() {
+        let keyless: Vec<String> = commands()
+            .into_iter()
+            .map(|(label, _)| label)
+            .filter(|label| label.ends_with(' '))
+            .collect();
+
+        assert_eq!(keyless, Vec::<String>::new());
     }
 
     #[test]

@@ -86,7 +86,7 @@ pub fn long(raw: &str) -> String {
 }
 
 /// `date` in the system's time zone.
-fn local(date: Timestamp) -> ZonedDateTime {
+pub fn local(date: Timestamp) -> ZonedDateTime {
     date.to_zoned_datetime(TimeZone::system())
 }
 

@@ -5,8 +5,8 @@ use ratatui::prelude::*;
 use ratatui::widgets::Widget;
 
 use super::layout::{Banding, Density, ListLayout, Paging};
-use super::row::{Row, RowState};
-use super::{EnvelopeList, Loading};
+use super::row::{Row, RowState, Shape};
+use super::{EnvelopeList, Extent, Loading};
 use crate::ui::dates::Section;
 use crate::ui::layout::{Emphasis, Placeholder, below, cells, line};
 use crate::ui::theme;
@@ -18,8 +18,7 @@ impl Widget for &mut EnvelopeList {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let t = theme();
         buf.set_style(area, t.base(t.bg));
-        self.render_header(line(area, 1).inner(Margin::new(2, 0)), buf);
-        let body = below(area, HEADER_LINES);
+        let body = self.render_title(area, buf);
         if self.envelopes.is_empty() {
             Placeholder(if self.loading == Loading::FirstPage {
                 "Loading…"
@@ -67,6 +66,18 @@ impl Viewport {
 }
 
 impl EnvelopeList {
+    /// The header, a slim bar above columns and a line with gaps otherwise; answers what is left.
+    fn render_title(&self, area: Rect, buf: &mut Buffer) -> Rect {
+        let (header, lines) = if self.columns {
+            buf.set_style(line(area, 0), Style::new().bg(theme().header));
+            (0, 1)
+        } else {
+            (1, HEADER_LINES)
+        };
+        self.render_header(line(area, header).inner(Margin::new(2, 0)), buf);
+        below(area, lines)
+    }
+
     /// The mailbox name, counts, marks and search on the left; the thread view on the right.
     fn render_header(&self, area: Rect, buf: &mut Buffer) {
         Line::from(self.header_spans()).render(area, buf);
@@ -88,7 +99,7 @@ impl EnvelopeList {
     /// The header's left side: the mailbox, its count, then what is unread, marked or searched.
     fn header_spans(&self) -> Vec<Span<'static>> {
         let t = theme();
-        let more = if self.next_page.is_some() { "+" } else { "" };
+        let more = if self.extent == Extent::Part { "+" } else { "" };
         let title = Style::new().fg(t.fg).add_modifier(Modifier::BOLD);
         let mut spans = vec![
             Span::styled(self.title.clone(), title),
@@ -137,7 +148,7 @@ impl EnvelopeList {
         } else {
             Banding::BySection
         };
-        let paging = if self.next_page.is_some() {
+        let paging = if self.extent == Extent::Part {
             Paging::More
         } else {
             Paging::Complete
@@ -147,7 +158,7 @@ impl EnvelopeList {
 
     /// How tall rows are.
     const fn density(&self) -> Density {
-        if self.compact {
+        if self.compact || self.columns {
             Density::Compact
         } else {
             Density::Comfortable
@@ -166,7 +177,7 @@ impl EnvelopeList {
             render_band(section, line(view.area, 0), buf);
         }
         if let Some(area) = layout.more.and_then(|more| view.rows(more, 1)) {
-            let note = if self.loading == Loading::NextPage {
+            let note = if self.loading == Loading::More {
                 "Loading more…"
             } else {
                 "More below"
@@ -184,6 +195,7 @@ impl EnvelopeList {
                 Row {
                     envelope,
                     state: self.row_state(index),
+                    bundle: self.bundles.summary(envelope),
                 }
                 .render(area, buf);
             }
@@ -196,7 +208,12 @@ impl EnvelopeList {
             emphasis: Emphasis::of_row(index, self.selected, self.focus),
             marked: self.marked.contains(&self.envelopes[index].id),
             depth: self.depth.get(index).copied().unwrap_or_default(),
-            compact: self.compact,
+            shape: match (self.columns, self.compact) {
+                (true, _) => Shape::Columns,
+                (false, true) => Shape::Compact,
+                (false, false) => Shape::TwoLines,
+            },
+            subjects: self.subjects,
         }
     }
 }
@@ -235,6 +252,7 @@ fn render_scrollbar(layout: &ListLayout, view: Viewport, buf: &mut Buffer) {
 mod tests {
     use insta::assert_snapshot;
 
+    use super::super::Keep;
     use super::*;
     use crate::mail::fixtures::envelope;
     use crate::ui::layout::PaneFocus;
@@ -243,11 +261,14 @@ mod tests {
 
     fn list() -> EnvelopeList {
         let mut list = EnvelopeList::loading("INBOX".into());
-        list.replace(vec![
-            envelope("1", "Ada", "Notes on the loop", 9, &[]),
-            envelope("2", "Grace", "Compiler meeting", 8, &["seen", "flagged"]),
-            envelope("3", "Ken", "Trusting trust", 7, &["seen"]),
-        ]);
+        list.show(
+            vec![
+                envelope("1", "Ada", "Notes on the loop", 9, &[]),
+                envelope("2", "Grace", "Compiler meeting", 8, &["seen", "flagged"]),
+                envelope("3", "Ken", "Trusting trust", 7, &["seen"]),
+            ],
+            Keep::Top,
+        );
         list.loading = Loading::Idle;
         list.focus = PaneFocus::Focused;
         list
@@ -281,7 +302,7 @@ mod tests {
         let mut list = list();
         list.toggle_mark();
         list.navigate(Movement::Down);
-        list.next_page = Some(2);
+        list.extent = Extent::Part;
 
         let screen = render(44, 14, |area, buf| list.render(area, buf));
 

@@ -1,7 +1,9 @@
 //! Which messages a command acts on, named the way Himalaya's commands take them.
 
+use serde::{Deserialize, Serialize};
+
 /// One message: the mailbox holding it and the id the backend knows it by.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct MessageRef {
     /// The mailbox id, as `mailbox list` gives it.
     pub mailbox: String,
@@ -11,7 +13,7 @@ pub struct MessageRef {
 }
 
 /// Several messages of one mailbox, for a command that takes many ids.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Selection {
     /// The mailbox id holding every message.
     pub mailbox: String,
@@ -21,7 +23,7 @@ pub struct Selection {
 }
 
 /// A selection going to another mailbox, by a move or a copy.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Transfer {
     /// The messages and the mailbox they leave.
     pub from: Selection,

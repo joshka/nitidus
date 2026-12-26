@@ -4,31 +4,31 @@ expression: screen
 ---
  nitidus   demo  ›  INBOX
 
-  MAILBOXES             INBOX  50+ · 5 unread                          Notes on the engine's loop construct
+  MAILBOXES    Move around                                  Write                                                      ▕
+                    j k   next / previous                          c   compose                                         ▕
+  ↓ INBOX        home G   first / last (also g g)                r R   reply / reply all                               ▕
+  ✎ Drafts      tab h l   switch pane                              F   forward                                         ▕
+  ↑ Sent          enter   open                                     e   edit draft                                      ▕
+  ▤ Archive           g   go to…                                                                            grounds    ▕
+  ✕ Trash             :   find a command                    Read                                                       ▕
+                      i   one message at a time                  o S   open / save attachments              Rust       ▕
+  VIEWS             esc   back / clear                           L B   links / open in browser                         ▕
+                    n p   next / prev (reader)                   1 9   first … ninth link                              ▕
+  ⌕ Unread                                                       . U   copy code or open page / unsubscri              ▕
+  ⌕ Flagged    Messages                                            H   message source                                  ▕
+  ⌕ Files           s f   toggle read / flag
+  ⌕ Failing         a d   archive / delete                  Mailboxes
+  ⌕ Last 2 d          u   undo                                     /   search
+                    m y   move / copy to…                          v   save search as a view
+                    x V   mark / mark all                     ctrl-r   refresh
+                      *   mark messages like this              n R D   new / rename / delete
+                      T   thread view                              A   switch account
+                      C   compact rows                             q   quit
+                      W   reader below / beside
+                      t   tidy / full subjects
+                      z   unfold / fold bundle
+                      b   bundle notifications
 
-  ↓ INBOX      Move around                                  Read                                            est>
-  ✎ Drafts          j k   next / previous                        o S   open / save attachments
-  ↑ Sent            g G   first / last                           L B   links / open in browser
-  ▤ Archive     tab h l   switch pane                              H   message source
-  ✕ Trash         enter   open
-                    esc   back / clear                      Mailboxes
-                    n p   next / prev (reader)                     /   search
-                                                              ctrl-r   refresh                              ght
-               Messages                                        n R D   new / rename / delete                ut
-                    s f   toggle read / flag                       A   switch account                       y notes -
-                    a d   archive / delete                         q   quit                                 ore
-                    m y   move / copy to…
-                    x V   mark / mark all
-                      T   thread view                                                                       ump
-                      C   compact rows                                                                      nter has
-                                                                                                            .
-               Write
-                      c   compose                                                                           ?
-                    r R   reply / reply all
-                      F   forward                                                                           can carry
-                      e   edit draft
-
-
-  ● demo                  Margaret Hamilton           ★ yyyy-mm-dd ▕
-                          Priority display review                  ▕
+  ● demo
+                         ┃ Do we need a new card type for this?
   j/k  move   c  compose   r  reply   x  mark   a  archive   d  delete   m  move   /  search   ?  help

@@ -1,9 +1,9 @@
 //! Mailboxes and the role each plays (inbox, drafts, trash…).
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// A mailbox as `mailbox list` prints it.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Mailbox {
     /// The id every other command names the mailbox by.
     pub id: String,
@@ -14,6 +14,10 @@ pub struct Mailbox {
     /// The special-use role the backend or a `mailbox.alias` gives, if any.
     #[serde(default)]
     role: Option<String>,
+
+    /// How many of its messages are unread, when that was asked and the backend can say.
+    #[serde(default)]
+    pub unread: Option<usize>,
 }
 
 /// What a mailbox is for, ordered as the sidebar lists them.

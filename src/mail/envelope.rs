@@ -4,10 +4,15 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use jiff::Timestamp;
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
+
+use super::receipt::ItemError;
 
 /// How many envelopes a page asks for.
 pub const PAGE_SIZE: usize = 50;
+
+/// How many a page asks for when the whole mailbox is wanted.
+const BIG_PAGE_SIZE: usize = 200;
 
 /// One page of a mailbox listing or search, as `envelope list|search` prints it.
 #[derive(Debug, Deserialize)]
@@ -18,6 +23,14 @@ pub struct EnvelopePage {
 
     /// The cursor of the next page, `None` once the listing is complete.
     pub next_page: Option<String>,
+
+    /// How many messages the mailbox holds, when the backend says.
+    #[serde(default)]
+    pub total: Option<usize>,
+
+    /// Messages of the page the backend could not list.
+    #[serde(default)]
+    pub errors: Vec<ItemError>,
 }
 
 /// What to list: a mailbox, an optional search over it, and which page.
@@ -47,6 +60,14 @@ impl PageQuery {
         }
     }
 
+    /// The first of the pages listing the whole of `mailbox`.
+    pub fn whole(mailbox: String) -> Self {
+        Self {
+            size: BIG_PAGE_SIZE,
+            ..Self::first(mailbox, None)
+        }
+    }
+
     /// The same listing at another page.
     pub fn at_page(&self, page: usize) -> Self {
         Self {
@@ -62,7 +83,7 @@ impl PageQuery {
 }
 
 /// A message's listing row.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Envelope {
     /// The id commands name the message by.
@@ -79,6 +100,10 @@ pub struct Envelope {
     /// The senders.
     #[serde(default)]
     pub from: Vec<Address>,
+
+    /// The primary recipients.
+    #[serde(default)]
+    pub to: Vec<Address>,
 
     /// The `Date:` header, `None` when missing, unparsable or out of range.
     #[serde(default, deserialize_with = "date_or_none")]
@@ -103,6 +128,17 @@ impl Envelope {
         self.flags
             .iter()
             .any(|flag| flag.iana.as_deref() == Some(keyword.name()))
+    }
+
+    /// Whether the message carries the flag a search names, by its raw spelling (`\\Seen`) or, for
+    /// a custom keyword, as is.
+    pub fn has_flag(&self, name: &str) -> bool {
+        let keyword = name.trim_start_matches(['\\', '$']);
+        self.flags.iter().any(|flag| {
+            let iana = flag.iana.as_deref().unwrap_or(&flag.raw);
+            iana.trim_start_matches(['\\', '$'])
+                .eq_ignore_ascii_case(keyword)
+        })
     }
 
     /// Sets or clears `keyword` locally, ahead of the backend confirming it.
@@ -133,7 +169,7 @@ fn date_or_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Tim
 }
 
 /// A flag as the backend spells it, with the IANA keyword it stands for.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Flag {
     /// The backend's spelling (`\Seen`, a Maildir letter).
     pub raw: String,
@@ -196,7 +232,7 @@ impl FlagChange {
 }
 
 /// An email address with an optional display name.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Address {
     /// The display name, `None` when absent.
     pub name: Option<String>,

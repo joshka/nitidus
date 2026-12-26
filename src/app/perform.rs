@@ -26,11 +26,20 @@ impl App {
         match general {
             General::Quit => self.quit = true,
             General::Help => self.overlay = Some(Overlay::Help),
-            General::Refresh => self.load_envelopes(),
+            General::Refresh => self.refresh(),
             General::Search => self.prompt_search(),
             General::Accounts => self.request("Listing accounts", Request::Accounts),
             General::ToggleThreads => self.toggle_threads(),
             General::ToggleCompact => self.toggle_compact(),
+            General::ToggleLayout => self.toggle_layout(),
+            General::ToggleSubjects => self.toggle_subjects(),
+            General::SaveView => self.prompt_save_view(),
+            General::Undo => self.undo(),
+            General::Palette => self.open_palette(),
+            General::Go => self.open_go(),
+            General::ToggleFocus => self.toggle_one_by_one(),
+            General::ToggleBundles => self.toggle_bundles(),
+            General::ToggleFold => self.toggle_fold(),
             General::Back => self.back(),
         }
     }

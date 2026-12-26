@@ -78,6 +78,8 @@ fn card(draft: &Draft) -> Card<'static> {
         title,
         fields: fields(draft),
         chips: draft.attachment_names().collect(),
+        dense: false,
+        actions: Vec::new(),
     }
 }
 

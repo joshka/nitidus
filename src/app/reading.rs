@@ -4,9 +4,10 @@ use std::path::Path;
 
 use super::App;
 use super::action::ReadAction;
-use super::overlay::{Overlay, PickFor};
+use super::overlay::{ConfirmFor, Overlay, PickFor};
+use crate::mail::{Suggestion, suggestions};
 use crate::system;
-use crate::ui::overlay::Picker;
+use crate::ui::overlay::{Confirm, Picker};
 use crate::worker::{AfterDownload, Download, Request};
 
 impl App {
@@ -15,7 +16,10 @@ impl App {
         match action {
             ReadAction::OpenAttachments => self.download(AfterDownload::Open),
             ReadAction::SaveAttachments => self.download(AfterDownload::Report),
+            ReadAction::Suggested => self.act_on_message(),
+            ReadAction::Unsubscribe => self.confirm_unsubscribe(),
             ReadAction::Links => self.pick_link(),
+            ReadAction::Link(number) => self.open_link(number),
             ReadAction::Browser => self.open_html(),
             ReadAction::Source => self.toggle_source(),
         }
@@ -71,6 +75,56 @@ impl App {
         ));
     }
 
+    /// Opens the link numbered `number` in the body.
+    fn open_link(&mut self, number: u8) {
+        let links = self
+            .reader
+            .message()
+            .map_or_default(crate::mail::Message::links);
+        match usize::from(number)
+            .checked_sub(1)
+            .and_then(|index| links.get(index))
+        {
+            Some(link) => self.open_target(link),
+            None => self.error(format!("No link {number} in this message")),
+        }
+    }
+
+    /// Copies the message's code, or opens the page it is about.
+    fn act_on_message(&mut self) {
+        let suggested = self.reader.message().map_or_default(suggestions);
+        match suggested.first() {
+            Some(Suggestion::CopyCode(code)) => match system::copy(code) {
+                Ok(()) => self.info(format!("Copied {code}")),
+                Err(error) => self.error(format!("{error:#}")),
+            },
+            Some(Suggestion::Open { url, .. }) => self.open_target(url),
+            Some(Suggestion::Unsubscribe(_)) | None => {
+                self.error("Nothing to copy or open here");
+            }
+        }
+    }
+
+    /// Asks before opening the unsubscribe page, naming the site it is on.
+    fn confirm_unsubscribe(&mut self) {
+        let suggested = self.reader.message().map_or_default(suggestions);
+        let link = suggested
+            .into_iter()
+            .find_map(|suggestion| match suggestion {
+                Suggestion::Unsubscribe(link) => Some(link),
+                Suggestion::CopyCode(_) | Suggestion::Open { .. } => None,
+            });
+        let Some(link) = link else {
+            self.error("No unsubscribe link in this message");
+            return;
+        };
+        let site = link.split('/').nth(2).unwrap_or(&link).to_owned();
+        self.overlay = Some(Overlay::Confirm(
+            Confirm::new(format!("Open {site} to unsubscribe?")),
+            ConfirmFor::Unsubscribe(link),
+        ));
+    }
+
     /// Asks which of the message's links to open.
     fn pick_link(&mut self) {
         let links = self
@@ -81,7 +135,10 @@ impl App {
             self.error("No links in this message");
             return;
         }
-        let items = links.into_iter().map(|link| (link.clone(), link)).collect();
+        let items = (1..)
+            .zip(links)
+            .map(|(number, link): (usize, _)| (format!("{number}  {link}"), link))
+            .collect();
         self.overlay = Some(Overlay::Picker(
             Picker::new("Open link", items),
             PickFor::Link,

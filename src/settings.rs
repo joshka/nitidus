@@ -1,0 +1,258 @@
+//! nitidus's own settings, `~/.config/nitidus/config.toml` unless told otherwise.
+//!
+//! Accounts live in Himalaya's file; this one is about how mail is shown and handled. Every setting
+//! has a default, so the file need not exist, and a key it doesn't know is an error rather than a
+//! silent typo.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use std::{env, fs};
+
+use anyhow::{Context, Result, anyhow};
+use serde::Deserialize;
+
+use crate::cli::ThemeChoice;
+use crate::model::Query;
+
+/// Everything the file can say.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct Settings {
+    /// Where the settings were read from, and where new views and rules are added.
+    #[serde(skip)]
+    pub path: PathBuf,
+
+    /// The palette, unless the command line picks one.
+    pub theme: Option<ThemeChoice>,
+
+    /// How the list opens.
+    pub list: ListSettings,
+
+    /// How messages are read.
+    pub read: ReadSettings,
+
+    /// How long things can be taken back.
+    pub undo: UndoSettings,
+
+    /// How mailboxes are kept up to date.
+    pub sync: SyncSettings,
+
+    /// Saved searches for the sidebar, replacing the built-in ones.
+    pub views: Option<Vec<ViewSetting>>,
+}
+
+/// How the list opens; every one of these has a key to change it for the run.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct ListSettings {
+    /// Where the reader goes.
+    pub reader: ReaderPlace,
+
+    /// Whether conversations and notifications fold into one row.
+    pub bundles: bool,
+
+    /// Whether notification subjects are tidied.
+    pub tidy_subjects: bool,
+}
+
+/// Where the reader goes on a wide terminal.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReaderPlace {
+    /// Below a full-width list.
+    Below,
+
+    /// Beside a narrow one.
+    Beside,
+}
+
+/// How messages are read.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct ReadSettings {
+    /// Seconds a message is shown before it counts as read, so skimming past leaves it unread.
+    seen_after: f64,
+
+    /// How many of the following messages to fetch ahead.
+    pub fetch_ahead: usize,
+}
+
+/// How long things can be taken back.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct UndoSettings {
+    /// Seconds a move, delete or send waits before it goes to the backend.
+    pub seconds: u32,
+}
+
+/// How mailboxes are kept up to date.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct SyncSettings {
+    /// Seconds between checks for new mail.
+    check_every: u64,
+
+    /// The most messages listed per mailbox, newest first; searches reach the rest.
+    pub limit: usize,
+}
+
+/// A saved search.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct ViewSetting {
+    /// The name the sidebar shows.
+    pub name: String,
+
+    /// The search.
+    pub query: String,
+}
+
+impl Default for ListSettings {
+    fn default() -> Self {
+        Self {
+            reader: ReaderPlace::Below,
+            bundles: true,
+            tidy_subjects: true,
+        }
+    }
+}
+
+impl Default for ReadSettings {
+    fn default() -> Self {
+        Self {
+            seen_after: 1.0,
+            fetch_ahead: 2,
+        }
+    }
+}
+
+impl Default for UndoSettings {
+    fn default() -> Self {
+        Self { seconds: 5 }
+    }
+}
+
+impl Default for SyncSettings {
+    fn default() -> Self {
+        Self {
+            check_every: 30,
+            limit: 10_000,
+        }
+    }
+}
+
+impl ReadSettings {
+    /// How long a message is shown before it counts as read.
+    pub fn seen_after(&self) -> Duration {
+        Duration::try_from_secs_f64(self.seen_after).unwrap_or_default()
+    }
+}
+
+impl SyncSettings {
+    /// How long between checks for new mail.
+    pub fn check_every(&self) -> Duration {
+        Duration::from_secs(self.check_every.max(1))
+    }
+}
+
+impl Settings {
+    /// Reads the settings at `path`; a missing file means the defaults.
+    pub fn load(path: &Path) -> Result<Self> {
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) => {
+                return Err(error).with_context(|| format!("read {}", path.display()));
+            }
+        };
+        let settings: Self =
+            toml::from_str(&text).with_context(|| format!("in {}", path.display()))?;
+        settings
+            .check()
+            .with_context(|| format!("in {}", path.display()))?;
+        Ok(Self {
+            path: path.to_owned(),
+            ..settings
+        })
+    }
+
+    /// An error naming the first search that can't be read.
+    fn check(&self) -> Result<()> {
+        for view in self.views.iter().flatten() {
+            Query::parse(&view.query)
+                .map_err(|error| anyhow!("the view {}: {error}", view.name))?;
+        }
+        Ok(())
+    }
+
+    /// The default path: `$XDG_CONFIG_HOME/nitidus/config.toml`, else under `~/.config`.
+    pub fn default_path() -> PathBuf {
+        home_dir("XDG_CONFIG_HOME", ".config").join("nitidus/config.toml")
+    }
+}
+
+/// Where the database goes: `$XDG_DATA_HOME/nitidus/mail.db`, else under `~/.local/share`.
+pub fn default_database() -> PathBuf {
+    home_dir("XDG_DATA_HOME", ".local/share").join("nitidus/mail.db")
+}
+
+/// The directory `variable` names, else `fallback` in the home directory.
+fn home_dir(variable: &str, fallback: &str) -> PathBuf {
+    let named = env::var_os(variable)
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute());
+    let home = || PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(fallback);
+    named.unwrap_or_else(home)
+}
+
+#[cfg(test)]
+mod tests {
+    use indoc::indoc;
+    use tempfile::TempDir;
+
+    use super::*;
+
+    /// The settings `text` gives.
+    fn settings(text: &str) -> Result<Settings> {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("config.toml");
+        fs::write(&path, text).expect("written");
+        Settings::load(&path)
+    }
+
+    #[test]
+    fn what_the_file_leaves_out_keeps_its_default() {
+        let settings = settings(indoc! {r#"
+            [list]
+            reader = "beside"
+
+            [[views]]
+            name = "From Ada"
+            query = "from:ada"
+        "#})
+        .expect("settings");
+
+        assert_eq!(settings.list.reader, ReaderPlace::Beside);
+        assert!(settings.list.bundles);
+        assert_eq!(settings.undo.seconds, 5);
+        assert_eq!(settings.views.map(|views| views.len()), Some(1));
+    }
+
+    #[test]
+    fn a_misspelled_setting_is_named_with_its_file() {
+        let error = settings("[undo]\nsecond = 3\n").expect_err("a refusal");
+
+        let error = format!("{error:#}");
+        assert!(
+            error.contains("second") && error.contains("config.toml"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn no_file_means_the_defaults() {
+        let settings = Settings::load(Path::new("/nonexistent/config.toml")).expect("defaults");
+
+        assert_eq!(settings.sync.check_every(), Duration::from_secs(30));
+    }
+}

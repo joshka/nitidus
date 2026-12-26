@@ -270,6 +270,162 @@ pub const MESSAGES: &[Fake] = &[
         ..Fake::DEFAULT
     },
     Fake {
+        from: ("Priya Shah", "notifications@github.test"),
+        subject: "[orchard/api] Retry failed webhooks with backoff (PR #482)",
+        hours_ago: 1,
+        id: Some("wh-1"),
+        account: Account::Work,
+        body: "@rae this is ready for another look. I moved the backoff into the queue, so a\nrestart no longer loses the retry count.\n\nTwo questions inline.\n\n-- \nReply to this email directly or view it on GitHub:\nhttps://github.test/orchard/api/pull/482\nUnsubscribe: https://github.test/notifications/unsubscribe/482",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("github-actions[bot]", "notifications@github.test"),
+        subject: "[orchard/api] Run failed: CI - main (a1b2c3d)",
+        hours_ago: 1,
+        account: Account::Work,
+        body: "[orchard/api] CI workflow run\n\nRepository: orchard/api\nWorkflow: CI\nDuration: 3 minutes and 12.0 seconds\n\nView results: https://github.test/orchard/api/actions/runs/452957\n\nJobs:\n  * test (linux) succeeded\n  * test (macos) failed (2 annotations)\n\n-- \nManage your notifications: https://github.test/settings/notifications",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("Harbor Login", "no-reply@harbor.test"),
+        subject: "Your sign-in code",
+        hours_ago: 1,
+        account: Account::Work,
+        body: "Your verification code is 482913.\n\nIt expires in 10 minutes. If you did not try to sign in, change your\npassword at https://harbor.test/security",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("dependabot[bot]", "notifications@github.test"),
+        subject: "[orchard/web] Bump esbuild from 0.24.2 to 0.24.3 (PR #771)",
+        hours_ago: 3,
+        account: Account::Work,
+        body: "Bumps esbuild from 0.24.2 to 0.24.3.\n\n-- \nReply to this email directly or view it on GitHub:\nhttps://github.test/orchard/web/pull/771\nUnsubscribe: https://github.test/notifications/unsubscribe/771",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("dependabot[bot]", "notifications@github.test"),
+        subject: "[orchard/web] Bump vite from 6.0.1 to 6.0.3 (PR #772)",
+        hours_ago: 3,
+        account: Account::Work,
+        body: "Bumps vite from 6.0.1 to 6.0.3.\n\n-- \nReply to this email directly or view it on GitHub:\nhttps://github.test/orchard/web/pull/772\nUnsubscribe: https://github.test/notifications/unsubscribe/772",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("github-actions[bot]", "notifications@github.test"),
+        subject: "[orchard/web] Run succeeded: CodeQL - main (8e3456d)",
+        hours_ago: 4,
+        account: Account::Work,
+        body: "[orchard/web] CodeQL workflow run\n\nRepository: orchard/web\nWorkflow: CodeQL\nDuration: 3 minutes and 12.0 seconds\n\nView results: https://github.test/orchard/web/actions/runs/712173\n\nJobs:\n  * test (linux) succeeded\n  * test (macos) succeeded\n\n-- \nManage your notifications: https://github.test/settings/notifications",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("Tomas Lind", "notifications@github.test"),
+        subject: "Re: [orchard/api] Retry failed webhooks with backoff (PR #482)",
+        hours_ago: 5,
+        flags: "S",
+        reply_to: Some("wh-1"),
+        account: Account::Work,
+        body: "The jitter looks right to me. One nit on the name: `retry_after` is what the\nrest of the client calls it.\n\n-- \nReply to this email directly or view it on GitHub:\nhttps://github.test/orchard/api/pull/482\nUnsubscribe: https://github.test/notifications/unsubscribe/482",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("github-actions[bot]", "notifications@github.test"),
+        subject: "[orchard/api] Run succeeded: CI - main (61cff3a)",
+        hours_ago: 6,
+        flags: "S",
+        account: Account::Work,
+        body: "[orchard/api] CI workflow run\n\nRepository: orchard/api\nWorkflow: CI\nDuration: 3 minutes and 12.0 seconds\n\nView results: https://github.test/orchard/api/actions/runs/963642\n\nJobs:\n  * test (linux) succeeded\n  * test (macos) succeeded\n\n-- \nManage your notifications: https://github.test/settings/notifications",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("Parcel Post", "tracking@parcel.test"),
+        subject: "Your parcel arrives today",
+        hours_ago: 7,
+        account: Account::Work,
+        body: "Good news! Parcel PX-20931 is out for delivery and should arrive\nbetween 14:00 and 16:00.\n\nTrack it: https://parcel.test/track/PX-20931",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("Mei Tanaka", "notifications@github.test"),
+        subject: "[orchard/docs] Install guide skips the config step (Issue #118)",
+        hours_ago: 9,
+        flags: "F",
+        account: Account::Work,
+        body: "Following the guide on a clean machine, `orchard up` fails because nothing\nsays to create the config first.\n\n-- \nReply to this email directly or view it on GitHub:\nhttps://github.test/orchard/docs/issues/118\nUnsubscribe: https://github.test/notifications/unsubscribe/118",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("dependabot[bot]", "notifications@github.test"),
+        subject: "[orchard/api] Bump openssl from 0.10.68 to 0.10.71 (PR #480)",
+        hours_ago: 11,
+        account: Account::Work,
+        body: "Bumps openssl from 0.10.68 to 0.10.71.\n\n-- \nReply to this email directly or view it on GitHub:\nhttps://github.test/orchard/api/pull/480\nUnsubscribe: https://github.test/notifications/unsubscribe/480",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("github-actions[bot]", "notifications@github.test"),
+        subject: "[orchard/docs] Run failed: Link check - main (77aa01b)",
+        hours_ago: 12,
+        account: Account::Work,
+        body: "[orchard/docs] Link check workflow run\n\nRepository: orchard/docs\nWorkflow: Link check\nDuration: 3 minutes and 12.0 seconds\n\nView results: https://github.test/orchard/docs/actions/runs/476891\n\nJobs:\n  * test (linux) succeeded\n  * test (macos) failed (2 annotations)\n\n-- \nManage your notifications: https://github.test/settings/notifications",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("Terminal Digest", "hello@digest.test"),
+        subject: "Terminal Digest 41: small tools, big wins",
+        hours_ago: 14,
+        flags: "S",
+        account: Account::Work,
+        body: "This week: five tools that replace a browser tab.\n\nRead online: https://digest.test/41\n\nYou get this because you signed up at digest.test.\nUnsubscribe: https://digest.test/unsubscribe?u=rae",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("github-actions[bot]", "notifications@github.test"),
+        subject: "[orchard/web] Run succeeded: CI - main (0c9d2e1)",
+        hours_ago: 26,
+        flags: "S",
+        account: Account::Work,
+        body: "[orchard/web] CI workflow run\n\nRepository: orchard/web\nWorkflow: CI\nDuration: 3 minutes and 12.0 seconds\n\nView results: https://github.test/orchard/web/actions/runs/726721\n\nJobs:\n  * test (linux) succeeded\n  * test (macos) succeeded\n\n-- \nManage your notifications: https://github.test/settings/notifications",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("dependabot[bot]", "notifications@github.test"),
+        subject: "[orchard/docs] Bump mdbook from 0.4.43 to 0.4.44 (PR #119)",
+        hours_ago: 27,
+        flags: "S",
+        account: Account::Work,
+        body: "Bumps mdbook from 0.4.43 to 0.4.44.\n\n-- \nReply to this email directly or view it on GitHub:\nhttps://github.test/orchard/docs/pull/119\nUnsubscribe: https://github.test/notifications/unsubscribe/119",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("Cloud Billing", "billing@cloud.test"),
+        subject: "Invoice INV-3391 for December",
+        hours_ago: 30,
+        flags: "S",
+        attachment: Some("INV-3391.pdf"),
+        account: Account::Work,
+        body: "Amount due: $212.40 on 2 January.\n\nView the invoice: https://cloud.test/billing/INV-3391",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("github-actions[bot]", "notifications@github.test"),
+        subject: "[orchard/api] Run failed: Nightly fuzz - main (5be1907)",
+        hours_ago: 31,
+        flags: "S",
+        account: Account::Work,
+        body: "[orchard/api] Nightly fuzz workflow run\n\nRepository: orchard/api\nWorkflow: Nightly fuzz\nDuration: 3 minutes and 12.0 seconds\n\nView results: https://github.test/orchard/api/actions/runs/144327\n\nJobs:\n  * test (linux) succeeded\n  * test (macos) failed (2 annotations)\n\n-- \nManage your notifications: https://github.test/settings/notifications",
+        ..Fake::DEFAULT
+    },
+    Fake {
+        from: ("Tomas Lind", "notifications@github.test"),
+        subject: "[orchard/web] Dark mode flickers on first load (Issue #765)",
+        hours_ago: 49,
+        flags: "S",
+        account: Account::Work,
+        body: "The theme is read after the first paint. Moving it to the head fixes it for me.\n\n-- \nReply to this email directly or view it on GitHub:\nhttps://github.test/orchard/web/issues/765\nUnsubscribe: https://github.test/notifications/unsubscribe/765",
+        ..Fake::DEFAULT
+    },
+    Fake {
         from: ("Ratatui Weekly", "news@ratatui.test"),
         subject: "Ratatui Weekly #88: less boxes, more backgrounds",
         hours_ago: 14,

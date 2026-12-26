@@ -58,11 +58,12 @@ impl Demo {
         })
     }
 
-    /// The demo's default account.
-    pub fn account(&self) -> AccountSpec {
+    /// The demo account named `name`, the personal one when `None`.
+    pub fn account(&self, name: Option<String>) -> AccountSpec {
         AccountSpec {
             config: vec![self.config.clone()],
-            account: Some("demo".into()),
+            account: Some(name.unwrap_or_else(|| "demo".into())),
+            database: Some(self.config.with_file_name("nitidus.db")),
         }
     }
 }

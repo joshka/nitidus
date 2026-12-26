@@ -2,6 +2,7 @@
 //! places files go.
 
 use std::env;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -44,6 +45,37 @@ pub fn open(target: &str) -> Result<()> {
     Ok(())
 }
 
+/// Copies `text` to the clipboard through the terminal (OSC 52), which also works over SSH.
+pub fn copy(text: &str) -> Result<()> {
+    let mut out = std::io::stdout().lock();
+    write!(out, "\x1b]52;c;{}\x07", base64(text.as_bytes()))
+        .and_then(|()| out.flush())
+        .context("write to the terminal's clipboard")
+}
+
+/// `bytes` in base64, padded.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let encode = |chunk: &[u8]| {
+        let byte = |index: usize| u32::from(chunk.get(index).copied().unwrap_or_default());
+        let bits = byte(0) << 16 | byte(1) << 8 | byte(2);
+        let sextet = |index: usize| {
+            let value = (bits >> (18 - 6 * index)) & 63;
+            char::from(ALPHABET[value as usize])
+        };
+        (0..4)
+            .map(|index| {
+                if index > chunk.len() {
+                    '='
+                } else {
+                    sextet(index)
+                }
+            })
+            .collect::<String>()
+    };
+    bytes.chunks(3).map(encode).collect()
+}
+
 /// `path` with a leading `~/` replaced by the home directory.
 pub fn expand_home(path: &str) -> PathBuf {
     match (path.strip_prefix("~/"), env::var_os("HOME")) {
@@ -71,6 +103,14 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+
+    #[rstest]
+    #[case::whole("482", "NDgy")]
+    #[case::two_over("48291", "NDgyOTE=")]
+    #[case::one_over("4829", "NDgyOQ==")]
+    fn base64_pads_to_whole_groups(#[case] text: &str, #[case] encoded: &str) {
+        assert_eq!(base64(text.as_bytes()), encoded);
+    }
 
     #[rstest]
     #[case::home("~/notes.txt", true)]

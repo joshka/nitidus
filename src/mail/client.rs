@@ -61,10 +61,43 @@ impl MailClient {
             .collect())
     }
 
+    /// The name of the account used when none is named; `None` when the config can't say, which the
+    /// first real command then explains.
+    pub fn default_account(&mut self) -> Option<String> {
+        let listing: AccountListing = self.run(["account", "list"]).ok()?.decode().ok()?;
+        let mut accounts = listing.accounts.into_iter();
+        accounts
+            .find(|account| account.default)
+            .map(|account| account.name)
+    }
+
     /// The account's mailboxes.
     pub fn list_mailboxes(&mut self) -> Result<Vec<Mailbox>> {
         let listing: MailboxListing = self.run(["mailbox", "list"])?.decode()?;
         Ok(listing.mailboxes)
+    }
+
+    /// The account's mailboxes with how many unread messages each has, where the backend can say
+    /// cheaply.
+    pub fn count_mailboxes(&mut self) -> Result<Vec<Mailbox>> {
+        let listing: MailboxListing = self.run(["mailbox", "list", "--counts"])?.decode()?;
+        Ok(listing.mailboxes)
+    }
+
+    /// The ids `mailbox` now gives the messages with these `Message-ID`s, leaving out any it
+    /// doesn't hold.
+    pub fn find_messages(&mut self, mailbox: &str, message_ids: &[String]) -> Result<Vec<String>> {
+        let mut ids = Vec::new();
+        for message_id in message_ids {
+            let search = format!("mid:\"{}\"", message_id.replace('"', ""));
+            let page = self.list_envelopes(&PageQuery::first(mailbox.to_owned(), Some(search)))?;
+            let same = page
+                .envelopes
+                .into_iter()
+                .filter(|envelope| envelope.message_id.as_ref() == Some(message_id));
+            ids.extend(same.map(|envelope| envelope.id));
+        }
+        Ok(ids)
     }
 
     /// One page of a mailbox listing or search.
@@ -72,26 +105,30 @@ impl MailClient {
         let (page, size) = (query.page.to_string(), query.size.to_string());
         let mailbox = query.mailbox.as_str();
         let mut argv = vec!["envelope"];
-        match &query.search {
-            Some(search) => argv.extend([
-                "search", "-m", mailbox, "-p", &page, "-s", &size, "--", search,
-            ]),
-            None => argv.extend(["list", "-m", mailbox, "-p", &page, "-s", &size]),
+        let verb = if query.search.is_some() {
+            "search"
+        } else {
+            "list"
+        };
+        argv.extend([
+            verb,
+            "-m",
+            mailbox,
+            "-p",
+            &page,
+            "-s",
+            &size,
+            "--has-attachment",
+        ]);
+        if let Some(search) = &query.search {
+            argv.extend(["--", search]);
         }
         self.run(argv)?.decode()
     }
 
-    /// Reads a message, marking it seen.
+    /// Reads a message, its flags left alone.
     pub fn read_message(&mut self, message: &MessageRef) -> Result<Message> {
-        let argv = [
-            "message",
-            "read",
-            "-m",
-            &message.mailbox,
-            "--seen",
-            "--",
-            &message.id,
-        ];
+        let argv = ["message", "read", "-m", &message.mailbox, "--", &message.id];
         self.run(argv)?.decode()
     }
 
@@ -311,11 +348,15 @@ struct AccountListing {
     accounts: Vec<AccountName>,
 }
 
-/// One account of the listing, by name.
+/// One account of the listing.
 #[derive(Deserialize)]
 struct AccountName {
     /// The account's name in the config.
     name: String,
+
+    /// Whether it is the one used when none is named.
+    #[serde(default)]
+    default: bool,
 }
 
 /// The `mailbox list` answer.
