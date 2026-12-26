@@ -31,7 +31,8 @@ Read the convention that applies to the task:
   or delete the lockfile by hand.
 - Fix warnings at their source. Suppress a lint only with `#[expect(lint, reason = "...")]`.
 - Show visible changes as recordings: add or update a tape in `tapes/`, run `just tape <name>`, and
-  share the GIF or MP4 from `target/screens/`. Never commit the output.
+  share the GIF or MP4 from `target/screens/`. Only
+  [site media](docs/decisions/0003-demo-and-recordings.md) get LFS pointers.
 - Delete a roadmap item in the change that lands it, and add any bug found along the way. Keep
   status and process notes out of the repository.
 - Record a design choice that would surprise a newcomer as a decision in `docs/decisions/`.

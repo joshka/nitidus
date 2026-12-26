@@ -1,0 +1,54 @@
+name: Pages
+
+on:
+  pull_request:
+    paths: [site/**, .gitattributes, .github/workflows/pages.yml]
+  push:
+    branches: [main]
+    paths: [site/**, .gitattributes, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Check and package site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          lfs: true
+          persist-credentials: false
+      - name: Check that Pages will serve video and image data
+        run: |
+          test -s site/index.html
+          for story in inbox archive reply; do
+            test "$(file -b --mime-type "site/$story.mp4")" = video/mp4
+            test "$(file -b --mime-type "site/$story.png")" = image/png
+          done
+      - uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: site
+
+  deploy:
+    name: Deploy site
+    needs: build
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write # Publish the site artifact.
+      id-token: write # Authenticate the deployment with OIDC.
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5.0.1
