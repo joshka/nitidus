@@ -59,6 +59,7 @@ impl App {
             account: &self.sidebar.account,
             place,
             busy: self.doing(),
+            standing: self.standing(),
             tick: self.tick,
         }
     }

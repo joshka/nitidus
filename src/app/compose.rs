@@ -9,6 +9,7 @@ use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::KeyEvent;
 
 use super::action::{ComposeAction, DraftAction};
+use super::connection::Connection;
 use super::overlay::{ConfirmFor, Overlay, PromptFor};
 use super::recipients::Header;
 use super::when::Waits;
@@ -21,7 +22,7 @@ use crate::store::KeptDraft;
 use crate::ui::composer::Composer;
 use crate::ui::movement::{Movement, Navigate};
 use crate::ui::overlay::{Confirm, Outcome, Picker, Prompt};
-use crate::worker::Request;
+use crate::worker::{Opening, Request};
 use crate::{system, terminal};
 
 /// The least time an editor someone types in stays open.
@@ -100,8 +101,20 @@ impl App {
                 .map(ComposeKind::Draft),
         };
         if let Some(kind) = kind {
-            self.request("Preparing message", Request::Template(kind));
+            self.start_draft(kind);
         }
+    }
+
+    /// Asks for the template of a draft of `kind`.
+    fn start_draft(&mut self, kind: ComposeKind) {
+        let answered = self.list.current().filter(|_| kind.source().is_some());
+        let source = answered.cloned();
+        let opening = Opening {
+            kind,
+            source: source.and_then(|envelope| self.boxes.message(&envelope)),
+            offline: self.connection == Connection::Down,
+        };
+        self.request("Preparing message", Request::Template(Box::new(opening)));
     }
 
     /// A reply to the selected message.

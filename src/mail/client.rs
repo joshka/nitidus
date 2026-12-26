@@ -1,31 +1,61 @@
 //! The session every command of the run goes through, and how a command's output is captured.
 
+mod writing;
+
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use clap::Parser;
 use himalaya::cli::Command;
+use himalaya::config::Config;
+use himalaya::error::{ErrorCode, code};
 use himalaya::session::{Session, SessionAccount};
 use himalaya::unified::backend::Backend;
 use pimalaya_cli::error::partial_outcome_of;
 use pimalaya_cli::output::Bytes;
 use pimalaya_cli::printer::Printer;
+use pimalaya_config::toml::TomlConfig as _;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::draft::template_argv;
 use super::{
-    ComposeKind, Draft, EnvelopePage, FlagChange, Keyword, Mailbox, Message, MessageRef, PageQuery,
-    Receipt, Selection, Submit, Template, Transfer,
+    EnvelopePage, FlagChange, Keyword, Mailbox, Message, MessageRef, PageQuery, Reach, Receipt,
+    Selection, Transfer,
 };
-use crate::system;
+
+/// How long a kept connection may sit unused before a write opens another. Web servers close theirs
+/// after as little as five seconds, and Himalaya notices only once it has written into it.
+const IDLE: Duration = Duration::from_secs(4);
+
+/// How soon a read must have failed to be worth trying again. One that took longer has already
+/// kept the user waiting for a silent server.
+const FAILED_FAST: Duration = Duration::from_secs(5);
+
+/// What to do about a kept connection, which the server may have closed while it sat unused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kept {
+    /// Open another first when it sat too long. A write that fails halfway may have been done, so
+    /// it must not find out by trying.
+    Renew,
+
+    /// Use it, and go again over another when it is gone.
+    Retry,
+}
 
 /// One Himalaya session, kept for the whole run so a network client connects once.
 pub struct MailClient {
     /// The session; it borrows the config paths and account name for the process's lifetime.
     session: Session<'static>,
+
+    /// What to do about its connection when it was made earlier.
+    kept: Kept,
+
+    /// When it last ran a command.
+    used: Instant,
 }
 
 impl MailClient {
@@ -44,6 +74,16 @@ impl MailClient {
                 account,
                 ..Session::default()
             },
+            kept: Kept::Renew,
+            used: Instant::now(),
+        }
+    }
+
+    /// This client for commands that change nothing, so one that fails may run again.
+    pub fn for_reading(self) -> Self {
+        Self {
+            kept: Kept::Retry,
+            ..self
         }
     }
 
@@ -87,7 +127,25 @@ impl MailClient {
 
     /// The ids `mailbox` now gives the messages with these `Message-ID`s, leaving out any it
     /// doesn't hold.
-    pub fn find_messages(&mut self, mailbox: &str, message_ids: &[String]) -> Result<Vec<String>> {
+    ///
+    /// `once` are the ids they had, perhaps in another mailbox. They count only over JMAP, where an
+    /// id stays with its message.
+    pub fn find_messages(
+        &mut self,
+        mailbox: &str,
+        message_ids: &[String],
+        once: &[String],
+    ) -> Result<Vec<String>> {
+        match self.search_messages(mailbox, message_ids) {
+            Err(error) if code(&error) == Some(ErrorCode::SearchUnsupported) => {
+                self.look_up_messages(mailbox, message_ids, once)
+            }
+            found => found,
+        }
+    }
+
+    /// The ids of the messages with these `Message-ID`s, by searching `mailbox` for each.
+    fn search_messages(&mut self, mailbox: &str, message_ids: &[String]) -> Result<Vec<String>> {
         let mut ids = Vec::new();
         for message_id in message_ids {
             let search = format!("mid:\"{}\"", message_id.replace('"', ""));
@@ -99,6 +157,31 @@ impl MailClient {
             ids.extend(same.map(|envelope| envelope.id));
         }
         Ok(ids)
+    }
+
+    /// Those of the JMAP ids `once` that are in `mailbox` and have one of these `Message-ID`s.
+    fn look_up_messages(
+        &mut self,
+        mailbox: &str,
+        message_ids: &[String],
+        once: &[String],
+    ) -> Result<Vec<String>> {
+        if once.is_empty() {
+            return Ok(Vec::new());
+        }
+        let argv = ["jmap", "email", "get", "--"].into_iter();
+        let found: JmapEmails = self
+            .run(argv.chain(once.iter().map(String::as_str)))?
+            .decode()?;
+        let same = found.emails.into_iter().filter(|email| {
+            let named = email
+                .message_id
+                .iter()
+                .flatten()
+                .any(|id| message_ids.contains(id));
+            named && email.mailbox_ids.contains_key(mailbox)
+        });
+        Ok(same.map(|email| email.id).collect())
     }
 
     /// One page of a mailbox listing or search.
@@ -221,66 +304,6 @@ impl MailClient {
         Ok(())
     }
 
-    /// The template a draft of `kind` starts from.
-    pub fn template(&mut self, kind: &ComposeKind) -> Result<Template> {
-        match (kind, template_argv(kind)) {
-            (ComposeKind::Draft(saved), _) => self.saved_draft(saved),
-            (_, Some(argv)) => {
-                let mut template: Template = self.run(argv.iter().map(String::as_str))?.decode()?;
-                template.body.push_str(&self.signature());
-                Ok(template)
-            }
-            (_, None) => Err(anyhow!("no template command for {kind:?}")),
-        }
-    }
-
-    /// The template a saved draft makes, its attachments written out to go with it again.
-    fn saved_draft(&mut self, saved: &MessageRef) -> Result<Template> {
-        let message = self.read_message(saved)?;
-        let raw = self.read_source(saved)?;
-        let files = if message.attachments().next().is_some() {
-            let dir = system::scratch_dir(&format!("draft-{}", saved.id))?;
-            self.download_attachments(saved, None, &dir)?
-        } else {
-            Vec::new()
-        };
-        let files = files.into_iter().map(PathBuf::from).collect();
-        Ok(Template::from_saved(&message, &raw, files))
-    }
-
-    /// The account's signature under its separator, empty without one. Known once a command has
-    /// opened the account. No command prints it, so this alone is read from Himalaya's own types.
-    fn signature(&self) -> String {
-        let account = self.session.email.as_ref().map(|(account, _)| account);
-        account
-            .and_then(|account| {
-                let signature = account.resolve_signature(None, None)?.trim_end();
-                Some(format!("\n\n{}{signature}\n", account.signature_delim()))
-            })
-            .unwrap_or_default()
-    }
-
-    /// Sends the draft or saves it to the drafts mailbox; a reopened draft is then deleted, as
-    /// what was sent or saved replaces it.
-    pub fn submit(&mut self, draft: &Draft, submit: Submit) -> Result<Receipt> {
-        let body = tempfile::NamedTempFile::new().context("create the body file")?;
-        std::fs::write(body.path(), &draft.body).context("write the body file")?;
-        let body_path = body
-            .path()
-            .to_str()
-            .context("the temporary path is not UTF-8")?;
-        let argv = draft.submit_argv(body_path, submit);
-        let receipt = self.run(argv.iter().map(String::as_str))?.decode()?;
-        if let ComposeKind::Draft(saved) = &draft.kind {
-            let replaced = Selection {
-                mailbox: saved.mailbox.clone(),
-                ids: vec![saved.id.clone()],
-            };
-            let _ignored = self.delete_messages(&replaced);
-        }
-        Ok(receipt)
-    }
-
     /// Writes the message's attachments, or `only` one by id, to `dir`, returning the paths
     /// written.
     pub fn download_attachments(
@@ -317,14 +340,60 @@ impl MailClient {
     /// Runs one command over the session. A partial outcome is a result, its receipt naming the
     /// items that failed.
     fn run<'a>(&mut self, argv: impl IntoIterator<Item = &'a str>) -> Result<Captured> {
+        self.run_into(Format::Json, argv)
+    }
+
+    /// Runs one command, which prints into a printer for `format`. A connection kept from an
+    /// earlier command may be gone; see [`Kept`].
+    fn run_into<'a>(
+        &mut self,
+        format: Format,
+        argv: impl IntoIterator<Item = &'a str>,
+    ) -> Result<Captured> {
+        let argv: Vec<&str> = argv.into_iter().collect();
+        if self.kept == Kept::Renew && self.used.elapsed() > IDLE {
+            self.session.email = None;
+        }
+        let kept = self.session.is_connected();
+        let started = Instant::now();
+        let result = self.run_once(format, &argv);
+        let gone = |error| Reach::of(error) != Reach::Refused && started.elapsed() < FAILED_FAST;
+        if kept && self.kept == Kept::Retry && result.as_ref().is_err_and(gone) {
+            return self.run_once(format, &argv);
+        }
+        result
+    }
+
+    /// Runs one command, once.
+    fn run_once(&mut self, format: Format, argv: &[&str]) -> Result<Captured> {
+        let mut printer = Captured {
+            format,
+            ..Captured::default()
+        };
         let line = Line::try_parse_from(argv).map_err(|error| anyhow!("{error}"))?;
-        let mut printer = Captured::default();
-        match line.command.execute(&mut printer, &mut self.session) {
+        let result = line.command.execute(&mut printer, &mut self.session);
+        self.used = Instant::now();
+        match result {
             Ok(()) => Ok(printer),
             Err(error) if partial_outcome_of(&error).is_some() => Ok(printer),
-            Err(error) => Err(error),
+            Err(error) => Err(naming_files(error, self.session.account.config_paths)),
         }
     }
+}
+
+/// `error`, naming the config files when it is about several. Himalaya reads every file it finds in
+/// its usual places as one, and an error in the whole names none of them.
+fn naming_files(error: anyhow::Error, given: &[PathBuf]) -> anyhow::Error {
+    if error.to_string() != "Parse TOML config error" {
+        return error;
+    }
+    let usual = Config::valid_default_paths();
+    let files = if given.is_empty() { &usual } else { given };
+    let names: Vec<String> = files
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect();
+    error.context(format!("read together: {}", names.join(" and ")))
 }
 
 /// A Himalaya command line without the binary name or global flags; the session fixes those.
@@ -344,6 +413,20 @@ struct Captured {
 
     /// The bytes `message read --raw` printed.
     bytes: Option<Vec<u8>>,
+
+    /// What the command is told to print.
+    format: Format,
+}
+
+/// What a command is told to print.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Format {
+    /// JSON, as under `--json`.
+    #[default]
+    Json,
+
+    /// What it prints without `--json`: for a built message, the message itself.
+    Raw,
 }
 
 impl Captured {
@@ -370,7 +453,7 @@ impl Printer for Captured {
     }
 
     fn is_json(&self) -> bool {
-        true
+        self.format == Format::Json
     }
 }
 
@@ -399,6 +482,27 @@ struct MailboxListing {
     mailboxes: Vec<Mailbox>,
 }
 
+/// The `jmap email get` answer.
+#[derive(Deserialize)]
+struct JmapEmails {
+    /// The messages found.
+    emails: Vec<JmapEmail>,
+}
+
+/// Where one JMAP message is.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JmapEmail {
+    /// Its id.
+    id: String,
+
+    /// Its `Message-ID`s, without angle brackets.
+    message_id: Option<Vec<String>>,
+
+    /// The mailboxes holding it, by id.
+    mailbox_ids: HashMap<String, bool>,
+}
+
 /// Every `path` string anywhere in `value`: the files `attachment download` wrote.
 fn collect_paths(value: Option<&Value>, paths: &mut Vec<String>) {
     match value {
@@ -421,6 +525,36 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::mail::jmap_server::{JmapServer, Keeps};
+
+    #[test]
+    fn a_write_opens_a_connection_when_the_kept_one_sat_unused() {
+        let server = JmapServer::start(Keeps::Answers(2), |method, _| match method {
+            "Mailbox/set" => json!({ "accountId": "A", "created": { "new": { "id": "W" } } }),
+            _ => json!({ "accountId": "A", "state": "1", "list": [], "notFound": [] }),
+        });
+        let mut client = server.client();
+        client.list_mailboxes().expect("the mailboxes");
+        client.used -= IDLE * 2;
+
+        let made = client.create_mailbox("Work").map_err(|e| format!("{e:#}"));
+
+        assert_eq!((made, server.called("Mailbox/set")), (Ok(()), 1));
+    }
+
+    #[test]
+    fn a_mistake_in_config_files_read_together_names_them() {
+        let dir = tempfile::TempDir::new().expect("a temporary directory");
+        let (new, old) = (dir.path().join("new.toml"), dir.path().join("old.toml"));
+        std::fs::write(&new, "[accounts.a]\nemail = \"a@x.test\"\n").expect("written");
+        std::fs::write(&old, "[accounts.a]\nbackend = \"imap\"\n").expect("written");
+        let mut client = MailClient::new(vec![new.clone(), old.clone()], None);
+
+        let error = client.list_mailboxes().expect_err("a mistake").to_string();
+
+        let names = format!("{} and {}", new.display(), old.display());
+        assert_eq!(error, format!("read together: {names}"));
+    }
 
     #[test]
     fn written_paths_are_found_wherever_the_answer_nests_them() {

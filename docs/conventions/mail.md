@@ -2,12 +2,16 @@
 
 - Reach mail only through Himalaya's commands, run in-process with an argv nitidus builds, and
   decode their `--json` output. That output is Himalaya's versioned contract; its Rust types are
-  not, so nitidus never imports them. The one exception is the signature, which no command prints.
+  not, so nitidus never imports them. The one exception is the account's address and signature,
+  which no command prints.
 - Build an argv one value per element and put `--` before ids and paths, so no value is read as a
   flag or split like a shell line. Pass message bodies through a temporary file, never inline.
 - Let Himalaya build and send messages. Compose, reply, and forward start from its JSON template and
   go back through its flags, with `--posting-style none` and an empty `--signature`, as the body the
-  user edited already holds the quote and signature. nitidus writes no MIME of its own.
+  user edited already holds the quote and signature. nitidus writes no MIME of its own, only the two
+  threading headers it puts before a built reply ([decision 5](../decisions/0005-local-copy.md)).
+- Never send mail twice. A send whose answer was lost opens the draft again; other writes may be
+  repeated, finding their messages by `Message-ID` (`MailClient::find_messages`).
 - Treat a partial outcome as a result: act on what succeeded and report each item that failed.
 - A backend may queue writes for a sync engine (pimdir). Show the change at once and say it is
   queued; never claim a queued send was sent.

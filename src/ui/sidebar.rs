@@ -12,6 +12,20 @@ use crate::mail::{Mailbox, Role};
 use crate::model::Query;
 use crate::settings::ViewSetting;
 
+/// Whether the backend answers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Connection {
+    /// It hasn't answered yet in this run.
+    #[default]
+    Untried,
+
+    /// It answered last time.
+    Up,
+
+    /// It couldn't be reached last time.
+    Down,
+}
+
 /// The sidebar's state.
 #[derive(Default)]
 pub struct Sidebar {
@@ -31,7 +45,7 @@ pub struct Sidebar {
     unread: HashMap<String, usize>,
 
     /// Whether the backend answered last time it was asked.
-    pub offline: bool,
+    pub connection: Connection,
 
     /// The saved searches, listed under the mailboxes and run on the inbox.
     views: Vec<View>,
@@ -352,11 +366,12 @@ impl Sidebar {
     /// The account's name with a status dot.
     fn render_account(&self, area: Rect, buf: &mut Buffer) {
         let t = theme();
-        let (dot, note) = if self.offline {
-            (Span::styled(" ○ ", Style::new().fg(t.error)), " · offline")
-        } else {
-            (Span::styled(" ● ", Style::new().fg(t.ok)), "")
+        let (dot, color, note) = match self.connection {
+            Connection::Untried => (" ○ ", t.faint, ""),
+            Connection::Up => (" ● ", t.ok, ""),
+            Connection::Down => (" ○ ", t.error, " · offline"),
         };
+        let dot = Span::styled(dot, Style::new().fg(color));
         let name = format!("{}{note}", self.account);
         let account = vec![dot, Span::styled(name, Style::new().fg(t.dim))];
         Line::from(account).render(area, buf);
@@ -382,6 +397,7 @@ mod tests {
             mailbox("Sent", Some("sent")),
         ]);
         let query = Query::parse("from:dependabot").expect("a search");
+        sidebar.connection = Connection::Up;
         sidebar.views.push(View::new("Dep bumps".into(), query));
         sidebar
     }
@@ -472,5 +488,23 @@ mod tests {
             sidebar.find(Role::Archive).map(|m| m.name.as_str()),
             Some("Archive")
         );
+    }
+
+    #[rstest]
+    #[case::not_yet_known(Connection::Untried, "○ demo")]
+    #[case::answering(Connection::Up, "● demo")]
+    #[case::gone(Connection::Down, "○ demo · offline")]
+    fn the_dot_is_full_only_while_the_backend_answers(
+        #[case] connection: Connection,
+        #[case] shown: &str,
+    ) {
+        let sidebar = Sidebar {
+            connection,
+            ..sidebar()
+        };
+
+        let screen = render(24, 12, |area, buf| sidebar.render(area, buf));
+
+        assert_eq!(screen.lines().last().map(str::trim), Some(shown));
     }
 }

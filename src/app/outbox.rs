@@ -3,20 +3,23 @@
 //! Each leaves the screen at once but waits a few seconds before it goes to the backend, so undoing
 //! it then costs nothing. It is written to the journal first: if nitidus dies, the next run
 //! finishes it. Undoing a move that already went out finds the messages again where they went, by
-//! `Message-ID`, because a backend may give a moved message a new id.
+//! `Message-ID`, because a backend may give a moved message a new id. Without a connection they
+//! wait for one ([`delivery`]).
+
+mod delivery;
 
 use jiff::{SignedDuration, Timestamp};
 
 use super::overlay::Overlay;
 use super::triage::plural;
 use super::{App, Awaiting};
-use crate::mail::{Draft, Envelope, FlagChange, Role, Selection, Submit, Transfer};
+use crate::mail::{Draft, Envelope, FlagChange, FlagUpdate, Role, Selection, Transfer};
 use crate::model::{Change, EffectId};
-use crate::store::{Entry, Errand};
+use crate::store::Errand;
 use crate::ui::composer::Composer;
 use crate::ui::dates;
 use crate::ui::overlay::Picker;
-use crate::worker::{BringBack, FlagUpdate, Request, Ticket};
+use crate::worker::{BringBack, Reach, Request};
 
 /// The most steps undo goes back.
 const MAX_HISTORY: usize = 50;
@@ -53,6 +56,19 @@ struct Outgoing {
 
     /// How far it has got.
     state: State,
+
+    /// Whether it has been tried before.
+    attempt: Attempt,
+}
+
+/// Whether an errand may have been done already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Attempt {
+    /// It hasn't: its messages are where they were, under the ids they had.
+    First,
+
+    /// It may have, so its messages are looked up, and a draft is saved rather than sent.
+    Again,
 }
 
 /// How far an errand has got.
@@ -126,14 +142,41 @@ impl Outbox {
         let mut waiting: Vec<_> = self
             .errands
             .iter()
-            .filter(|errand| errand.state == State::Waiting)
+            .filter(|errand| errand.state == State::Waiting && errand.attempt == Attempt::First)
             .filter_map(|errand| match &errand.errand {
                 Errand::Send(draft) => Some((errand.id, &**draft, errand.due)),
-                Errand::Move { .. } | Errand::Delete { .. } => None,
+                Errand::Move { .. } | Errand::Delete { .. } | Errand::Flag { .. } => None,
             })
             .collect();
         waiting.sort_by_key(|&(.., due)| due);
         waiting
+    }
+
+    /// Whether the errand numbered `id`, having failed after getting as far as `reach`, is kept to
+    /// be tried again. A draft that may have been sent is not.
+    pub fn keeps(&self, id: i64, reach: Reach) -> bool {
+        let errand = self.errands.iter().find(|errand| errand.id == id);
+        errand.is_some_and(|errand| match reach {
+            Reach::Refused => false,
+            Reach::Unreached => true,
+            Reach::Lost => {
+                errand.attempt == Attempt::Again || !matches!(errand.errand, Errand::Send(_))
+            }
+        })
+    }
+
+    /// How many errands would have gone out by now, had there been a connection.
+    pub fn held(&self) -> usize {
+        self.waiting_until(Timestamp::now())
+    }
+
+    /// How many errands are still to go out and due by `then`.
+    pub fn waiting_until(&self, then: Timestamp) -> usize {
+        let held = self
+            .errands
+            .iter()
+            .filter(|errand| errand.state == State::Waiting && errand.due <= then);
+        held.count()
     }
 }
 impl App {
@@ -191,7 +234,7 @@ impl App {
     pub(super) fn send_later(&mut self, draft: Box<Draft>, due: Timestamp) {
         self.queue(Errand::Send(draft), None, due);
         let when = dates::moment(due);
-        self.info(format!("Will send {when}, while nitidus is running"));
+        self.info(format!("Will send {when}, if nitidus is running then"));
     }
 
     /// Lists the drafts waiting to be sent; picking one stops it and opens it again.
@@ -235,103 +278,9 @@ impl App {
             effect,
             due,
             state: State::Waiting,
+            attempt: Attempt::First,
         });
         id
-    }
-
-    /// Sends the errands whose wait is over.
-    pub(super) fn send_due(&mut self) {
-        self.send_until(Timestamp::now());
-    }
-
-    /// Sends every errand but those scheduled for later, which stay in the journal.
-    pub(super) fn send_waiting(&mut self) {
-        self.send_until(Timestamp::now() + self.grace());
-    }
-
-    /// Sends the errands due by `then`, oldest first.
-    fn send_until(&mut self, then: Timestamp) {
-        let due: Vec<i64> = self
-            .outbox
-            .errands
-            .iter()
-            .filter(|errand| errand.state == State::Waiting && errand.due <= then)
-            .map(|errand| errand.id)
-            .collect();
-        for id in due {
-            self.send_errand(id);
-        }
-    }
-
-    /// Hands one errand to the backend, noting so first: once it might have been done, it must not
-    /// be done again.
-    fn send_errand(&mut self, id: i64) {
-        let noted = self.boxes.store.journal_sent(id);
-        self.boxes.settle(noted);
-        let Some(outgoing) = self.outbox.get_mut(id) else {
-            return;
-        };
-        outgoing.state = State::Sent;
-        let (doing, request) = match outgoing.errand.clone() {
-            Errand::Move { transfer, .. } => ("Moving", Request::Move(transfer)),
-            Errand::Delete { selection, .. } => ("Deleting", Request::Delete(selection)),
-            Errand::Send(draft) => ("Sending", Request::Submit(draft, Submit::Send)),
-        };
-        let ticket = self.track(doing, request);
-        self.awaiting.insert(ticket, Awaiting::Errand(id));
-    }
-
-    /// An errand was done: cross it out, and answer the draft it sent, if it was a send.
-    pub(super) fn errand_done(
-        &mut self,
-        id: i64,
-        receipt: &crate::mail::Receipt,
-    ) -> Option<Box<Draft>> {
-        let crossed_out = self.boxes.store.journal_done(id);
-        self.boxes.settle(crossed_out);
-        let latest = self.latest;
-        let outgoing = self.outbox.get_mut(id)?;
-        outgoing.state = State::Done;
-        let (effect, errand) = (outgoing.effect, outgoing.errand.clone());
-        if let Some(effect) = effect {
-            self.boxes.confirm(effect, latest, receipt);
-        }
-        match errand {
-            Errand::Send(draft) => Some(draft),
-            Errand::Move { transfer, .. } => {
-                self.check_mailbox(transfer.to);
-                None
-            }
-            Errand::Delete { .. } => None,
-        }
-    }
-
-    /// An errand failed: put the screen back as it was, and a draft back in the composer.
-    pub(super) fn errand_failed(&mut self, id: i64) {
-        let crossed_out = self.boxes.store.journal_done(id);
-        self.boxes.settle(crossed_out);
-        let errands = &mut self.outbox.errands;
-        let Some(index) = errands.iter().position(|errand| errand.id == id) else {
-            return;
-        };
-        let outgoing = errands.remove(index);
-        if let Some(effect) = outgoing.effect {
-            self.boxes.forget(effect);
-            self.show_list();
-        }
-        if let Errand::Send(draft) = outgoing.errand {
-            self.draft_not_sent(draft);
-        }
-    }
-
-    /// A send failed: open its draft again, or save it when quitting or another draft is open.
-    fn draft_not_sent(&mut self, draft: Box<Draft>) {
-        if self.quit || self.drafting.is_open() {
-            self.request("Saving draft", Request::Submit(draft, Submit::SaveDraft));
-        } else {
-            self.drafting.reopen(Composer::new(*draft));
-            self.keep_draft();
-        }
     }
 
     /// Takes back the last thing done.
@@ -385,6 +334,7 @@ impl App {
             }
             Errand::Move { transfer, .. } => self.put_back(&transfer.from),
             Errand::Delete { selection, .. } => self.put_back(&selection),
+            Errand::Flag { .. } => self.show_list(),
         }
     }
 
@@ -404,16 +354,39 @@ impl App {
         match self.way_back(errand) {
             Ok(back) => {
                 self.outbox.returning.extend(back.message_ids.clone());
-                self.request("Undoing", Request::BringBack(back));
+                let ticket = self.track("Undoing", Request::BringBack(back.clone()));
+                self.awaiting.insert(ticket, Awaiting::BringBack(back));
             }
             Err(why) => self.error(why),
         }
+    }
+
+    /// The connection failed before messages came back: move them once there is one.
+    pub(super) fn bring_back_later(&mut self, back: BringBack) {
+        let errand = Errand::Move {
+            transfer: Transfer {
+                from: Selection {
+                    mailbox: back.from,
+                    ids: back.once,
+                },
+                to: back.to,
+            },
+            message_ids: back.message_ids,
+        };
+        let id = self.add_errand(errand, None, Timestamp::now());
+        if let Some(outgoing) = self.outbox.get_mut(id) {
+            outgoing.attempt = Attempt::Again;
+        }
+        let sent = self.boxes.store.journal_sent(id);
+        self.boxes.settle(sent);
+        self.info("Offline: they will be put back once there is a connection");
     }
 
     /// How to reverse an errand the backend has done, or why it can't be.
     fn way_back(&self, errand: Errand) -> Result<BringBack, &'static str> {
         let (went_to, from, message_ids) = match errand {
             Errand::Send(_) => return Err("Already sent"),
+            Errand::Flag { .. } => return Err("Nothing to undo"),
             Errand::Move {
                 transfer,
                 message_ids,
@@ -431,6 +404,7 @@ impl App {
             .map(|went_to| BringBack {
                 from: went_to,
                 message_ids,
+                once: from.ids,
                 to: from.mailbox,
             })
             .ok_or("Too late to undo: the messages can't be found again")
@@ -445,48 +419,6 @@ impl App {
         });
         self.send_flag(update);
         self.show_list();
-    }
-
-    /// Finishes what a run that ended early left in the journal.
-    pub(super) fn finish_left_over(&mut self) {
-        let left = self.boxes.store.take_over();
-        let entries = self.boxes.settle(left).unwrap_or_default();
-        for entry in entries {
-            match (&entry.errand, entry.sent) {
-                (Errand::Send(_), false) => self.send_left_over(entry),
-                (Errand::Send(_), true) => self.save_unsure(entry),
-                (Errand::Move { .. } | Errand::Delete { .. }, _) => self.finish(entry),
-            }
-        }
-    }
-
-    /// A draft that never went out is queued again, with the usual time to take it back.
-    fn send_left_over(&mut self, entry: Entry) {
-        let soonest = Timestamp::now() + self.grace();
-        if entry.due <= soonest {
-            self.info("Sending a message left from last time · u to undo");
-        }
-        self.outbox.errands.push(Outgoing {
-            id: entry.id,
-            errand: entry.errand,
-            effect: None,
-            due: entry.due.max(soonest),
-            state: State::Waiting,
-        });
-        self.outbox.remember(Undo::Errand(entry.id));
-    }
-
-    /// A draft that may or may not have gone out is saved, never sent again.
-    fn save_unsure(&mut self, entry: Entry) {
-        self.error("A message may not have been sent last time; it is in Drafts");
-        self.finish(entry);
-    }
-
-    /// Has the backend finish an entry, finding its messages again by `Message-ID`.
-    fn finish(&mut self, entry: Entry) {
-        let request = Request::Finish(Box::new(entry.errand));
-        let ticket: Ticket = self.track("Finishing up", request);
-        self.awaiting.insert(ticket, Awaiting::LeftOver(entry.id));
     }
 }
 

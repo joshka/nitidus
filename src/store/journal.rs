@@ -10,7 +10,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use super::Store;
-use crate::mail::{Draft, Selection, Transfer};
+use crate::mail::{Draft, FlagUpdate, Selection, Transfer};
 
 /// A write to finish.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -28,6 +28,15 @@ pub enum Errand {
     Delete {
         /// The messages.
         selection: Selection,
+
+        /// Their `Message-ID`s.
+        message_ids: Vec<String>,
+    },
+
+    /// A keyword to set or clear.
+    Flag {
+        /// The change and the messages it is made to.
+        update: FlagUpdate,
 
         /// Their `Message-ID`s.
         message_ids: Vec<String>,
@@ -76,6 +85,14 @@ impl Store {
         Ok(())
     }
 
+    /// Notes that the backend was never reached, so the entry can go out as if for the first time.
+    pub fn journal_held(&self, id: i64) -> Result<()> {
+        self.db
+            .execute("UPDATE journal SET sent = 0 WHERE id = ?", [id])
+            .context("update the journal")?;
+        Ok(())
+    }
+
     /// Crosses out an entry that is done, or was taken back.
     pub fn journal_done(&self, id: i64) -> Result<()> {
         self.db
@@ -84,11 +101,33 @@ impl Store {
         Ok(())
     }
 
+    /// Every account with entries due by `now`, whether or not a run is looking after them.
+    pub fn owing(&self, now: Timestamp) -> Result<Vec<String>> {
+        let select = "SELECT DISTINCT account FROM journal WHERE due <= ? ORDER BY account";
+        let mut statement = self.db.prepare(select).context("read the journal")?;
+        let accounts = statement
+            .query_map([now.as_second()], |row| row.get(0))
+            .context("read the journal")?;
+        accounts
+            .collect::<rusqlite::Result<_>>()
+            .context("read the journal")
+    }
+
     /// Takes over the entries of runs that ended before finishing them, oldest first.
     pub fn take_over(&self) -> Result<Vec<Entry>> {
+        self.take_over_until(i64::MAX)
+    }
+
+    /// As [`Self::take_over`], but leaves what is due after `now`.
+    pub fn take_over_due(&self, now: Timestamp) -> Result<Vec<Entry>> {
+        self.take_over_until(now.as_second())
+    }
+
+    /// Takes over what ended runs left that is due by the Unix time `then`.
+    fn take_over_until(&self, then: i64) -> Result<Vec<Entry>> {
         let mut entries = Vec::new();
         for (id, session, errand, due, sent) in self.journal_rows()? {
-            if !self.session.has_ended(&session) {
+            if due > then || !self.session.has_ended(&session) {
                 continue;
             }
             let adopt = "UPDATE journal SET session = ? WHERE id = ? AND session = ?";

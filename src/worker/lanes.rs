@@ -55,11 +55,12 @@ pub struct Lanes {
 impl Lanes {
     /// Starts every lane over `spec`, answering into `outbox`.
     pub fn open(spec: &AccountSpec, outbox: &Sender<Answer>) -> Self {
-        let lane = || open_lane(spec.clone(), outbox.clone());
+        let client = || MailClient::new(spec.config.clone(), spec.account.clone());
+        let lane = |client| open_lane(client, outbox.clone());
         Self {
-            reads: lane(),
-            writes: lane(),
-            background: lane(),
+            reads: lane(client().for_reading()),
+            writes: lane(client()),
+            background: lane(client().for_reading()),
         }
     }
 
@@ -75,9 +76,9 @@ impl Lanes {
 }
 
 /// Starts one lane's thread, answering the end requests go in at.
-fn open_lane(spec: AccountSpec, outbox: Sender<Answer>) -> Sender<Job> {
+fn open_lane(client: MailClient, outbox: Sender<Answer>) -> Sender<Job> {
     let (jobs, inbox) = mpsc::channel();
-    thread::spawn(move || serve(MailClient::new(spec.config, spec.account), &inbox, &outbox));
+    thread::spawn(move || serve(client, &inbox, &outbox));
     jobs
 }
 

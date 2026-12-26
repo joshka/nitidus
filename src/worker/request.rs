@@ -4,10 +4,11 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
-use super::Lane;
+use super::leftovers::clear;
 use super::response::{Response, Write};
+use super::{AccountSpec, Lane, Reach};
 use crate::mail::{
-    ComposeKind, Draft, FlagChange, Keyword, MailClient, MessageRef, PageQuery, Receipt, Selection,
+    ComposeKind, Draft, FlagUpdate, MailClient, Message, MessageRef, PageQuery, Receipt, Selection,
     Submit, Transfer,
 };
 use crate::store::Errand;
@@ -63,13 +64,29 @@ pub enum Request {
     DeleteMailbox(String),
 
     /// Fetch the template a draft starts from.
-    Template(ComposeKind),
+    Template(Box<Opening>),
 
     /// Send or save a draft.
     Submit(Box<Draft>, Submit),
 
     /// Write a message's attachments to a directory.
     Download(Download),
+
+    /// Finish what is due in every account but the one open.
+    ClearOthers(AccountSpec),
+}
+
+/// A draft to start.
+#[derive(Clone, Debug)]
+pub struct Opening {
+    /// What it answers.
+    pub kind: ComposeKind,
+
+    /// The message it answers, when it has been read before.
+    pub source: Option<Message>,
+
+    /// Whether to start it from the local copy without trying the backend.
+    pub offline: bool,
 }
 
 /// A page to list, and why.
@@ -117,20 +134,11 @@ pub struct BringBack {
     /// Their `Message-ID`s.
     pub message_ids: Vec<String>,
 
+    /// The ids they had before they went.
+    pub once: Vec<String>,
+
     /// The mailbox they go back to.
     pub to: String,
-}
-
-/// A keyword set or cleared on a selection.
-pub struct FlagUpdate {
-    /// The messages.
-    pub selection: Selection,
-
-    /// The keyword.
-    pub keyword: Keyword,
-
-    /// Set or clear.
-    pub change: FlagChange,
 }
 
 /// A mailbox renamed.
@@ -178,7 +186,7 @@ impl Request {
             | Self::Source(_)
             | Self::Template(_)
             | Self::Download(_) => Lane::Read,
-            Self::Counts | Self::Fetch(_) => Lane::Background,
+            Self::Counts | Self::Fetch(_) | Self::ClearOthers(_) => Lane::Background,
             Self::Flag(_)
             | Self::Move(_)
             | Self::Copy(_)
@@ -212,11 +220,18 @@ impl Request {
             Self::CreateMailbox(name) => create_mailbox(client, &name),
             Self::RenameMailbox(rename) => rename_mailbox(client, &rename),
             Self::DeleteMailbox(id) => delete_mailbox(client, &id),
-            Self::Template(kind) => template(client, kind),
+            Self::Template(opening) => template(client, *opening),
             Self::Submit(draft, how) => submit(client, &draft, how),
             Self::Download(job) => download(client, &job),
+            Self::ClearOthers(spec) => clear_others(&spec),
         }
     }
+}
+
+/// What is due in the other accounts, done over sessions of their own.
+fn clear_others(spec: &AccountSpec) -> Response {
+    let cleared = clear(spec, spec.account.as_deref());
+    answer("send from other accounts", cleared, Response::Cleared)
 }
 
 /// The response `respond` makes of `result`, or a failure naming `action`.
@@ -245,23 +260,28 @@ fn envelopes(client: &mut MailClient, listing: &Listing) -> Response {
 
 /// Messages moved back, answered with how many were found.
 fn bring_back(client: &mut MailClient, back: BringBack) -> Response {
-    let moved = move_found(client, &back.from, &back.message_ids, &back.to);
+    let went = Selection {
+        mailbox: back.from.clone(),
+        ids: back.once.clone(),
+    };
+    let moved = move_found(client, &went, &back.message_ids, &back.to);
     answer("undo", moved, |count| Response::BroughtBack(back, count))
 }
 
-/// Moves the messages of `from` with these `Message-ID`s to `to`, answering how many there were.
+/// Moves the messages with these `Message-ID`s from the mailbox of `from`, where they once had its
+/// ids, to `to`, answering how many there were.
 fn move_found(
     client: &mut MailClient,
-    from: &str,
+    from: &Selection,
     message_ids: &[String],
     to: &str,
 ) -> Result<usize> {
-    let ids = client.find_messages(from, message_ids)?;
+    let ids = client.find_messages(&from.mailbox, message_ids, &from.ids)?;
     let count = ids.len();
     if count > 0 {
         let transfer = Transfer {
             from: Selection {
-                mailbox: from.to_owned(),
+                mailbox: from.mailbox.clone(),
                 ids,
             },
             to: to.to_owned(),
@@ -273,27 +293,38 @@ fn move_found(
 
 /// Does what is left of an errand. Messages are found by `Message-ID`, so those already gone are
 /// passed over; a draft is saved, because it may have been sent already.
-fn finish(client: &mut MailClient, errand: Errand) -> Result<()> {
+pub fn finish(client: &mut MailClient, errand: Errand) -> Result<()> {
     match errand {
         Errand::Move {
             transfer,
             message_ids,
-        } => {
-            move_found(client, &transfer.from.mailbox, &message_ids, &transfer.to)?;
-            Ok(())
-        }
+        } => move_found(client, &transfer.from, &message_ids, &transfer.to).map(drop),
         Errand::Delete {
-            selection: Selection { mailbox, .. },
+            selection,
             message_ids,
-        } => {
-            let ids = client.find_messages(&mailbox, &message_ids)?;
-            if ids.is_empty() {
-                return Ok(());
-            }
-            all_done(&client.delete_messages(&Selection { mailbox, ids })?)
-        }
+        } => on_found(client, selection, &message_ids, MailClient::delete_messages),
+        Errand::Flag {
+            update,
+            message_ids,
+        } => on_found(client, update.selection, &message_ids, |client, found| {
+            client.set_flag(found, update.keyword, update.change)
+        }),
         Errand::Send(draft) => all_done(&client.submit(&draft, Submit::SaveDraft)?),
     }
+}
+
+/// Runs `command` on those of `selection` its mailbox still holds, by `Message-ID`.
+fn on_found(
+    client: &mut MailClient,
+    selection: Selection,
+    message_ids: &[String],
+    command: impl FnOnce(&mut MailClient, &Selection) -> Result<Receipt>,
+) -> Result<()> {
+    let ids = client.find_messages(&selection.mailbox, message_ids, &selection.ids)?;
+    if ids.is_empty() {
+        return Ok(());
+    }
+    all_done(&command(client, &Selection { ids, ..selection })?)
 }
 
 /// An error naming the items `receipt` says failed, if any did.
@@ -395,9 +426,20 @@ fn mailbox_change(result: Result<()>, said: String) -> Response {
     })
 }
 
-/// A template, answered as a draft ready to edit.
-fn template(client: &mut MailClient, kind: ComposeKind) -> Response {
-    let template = client.template(&kind);
+/// A template, answered as a draft ready to edit. Without a connection it is made from what is
+/// kept.
+fn template(client: &mut MailClient, opening: Opening) -> Response {
+    let Opening {
+        kind,
+        source,
+        offline,
+    } = opening;
+    let asked = (!offline).then(|| client.template(&kind, source.as_ref()));
+    let template = match asked {
+        Some(Err(error)) if Reach::of(&error) == Reach::Refused => Err(error),
+        Some(Ok(template)) => Ok(template),
+        Some(Err(_)) | None => client.offline_template(&kind, source.as_ref()),
+    };
     answer("prepare message", template, |t| {
         Response::Template(Box::new(Draft::from_template(kind, t)))
     })

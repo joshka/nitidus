@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-use super::Template;
 use super::file::split_addresses;
+use super::{Template, Thread};
 use crate::mail::Message;
 use crate::mail::envelope::Address;
 
@@ -23,6 +23,7 @@ impl Template {
             subject: headers.subject.clone(),
             body: message.body(HTML_WIDTH),
             files,
+            thread: Thread::saved(headers),
             ..Self::default()
         }
     }

@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::envelope::{FlagChange, Keyword};
+
 /// One message: the mailbox holding it and the id the backend knows it by.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct MessageRef {
@@ -30,4 +32,17 @@ pub struct Transfer {
 
     /// The mailbox id they go to.
     pub to: String,
+}
+
+/// A keyword set or cleared on a selection.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct FlagUpdate {
+    /// The messages.
+    pub selection: Selection,
+
+    /// The keyword.
+    pub keyword: Keyword,
+
+    /// Set or clear.
+    pub change: FlagChange,
 }

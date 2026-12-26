@@ -49,8 +49,8 @@ fn notification(text: &str) -> String {
 }
 
 /// Runs `app` in the alternate screen with the terminal's background set to `background`.
-pub fn run(background: Color, app: impl FnOnce(&mut DefaultTerminal) -> Result<()>) -> Result<()> {
-    write_escape(&set_background(background));
+pub fn run<T>(background: Color, app: impl FnOnce(&mut DefaultTerminal) -> Result<T>) -> Result<T> {
+    paint(background);
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         stop_listening();
@@ -61,6 +61,11 @@ pub fn run(background: Color, app: impl FnOnce(&mut DefaultTerminal) -> Result<(
     stop_listening();
     write_escape(RESET_BACKGROUND);
     result
+}
+
+/// Sets the terminal's own background to `color`.
+pub fn paint(color: Color) {
+    write_escape(&set_background(color));
 }
 
 /// The OSC 11 sequence setting the background to `color`; nothing for a non-RGB color.

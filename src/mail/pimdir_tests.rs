@@ -91,7 +91,7 @@ fn a_send_queues_for_the_sync_engine() {
         source,
         scope: ReplyScope::Sender,
     };
-    let template = client.template(&kind).expect("a reply template");
+    let template = client.template(&kind, None).expect("a reply template");
     let mut draft = Draft::from_template(ComposeKind::New, Template::default());
     draft.to = vec!["rae@nitidus.test".into()];
 

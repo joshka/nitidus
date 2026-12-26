@@ -18,6 +18,7 @@ io-pimdir = { version = "1.0.0", default-features = false, features = ["client",
 itertools = "0.16"
 jiff = { version = "1", default-features = false, features = ["serde", "std", "tz-system", "tzdb-zoneinfo"] }
 pimalaya-cli = { version = "0.8.1", default-features = false }
+pimalaya-config = { version = "0.6.0", default-features = false, features = ["toml"] }
 ratatui = "0.30"
 rusqlite = { version = "0.43", default-features = false, features = ["bundled", "cache"] }
 serde = { version = "1", features = ["derive"] }

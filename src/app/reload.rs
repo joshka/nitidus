@@ -4,7 +4,9 @@ use anyhow::Result;
 
 use super::{App, keymap};
 use crate::settings::{ReaderPlace, Settings};
+use crate::terminal;
 use crate::ui::sidebar::View;
+use crate::ui::theme::{self, theme};
 
 impl App {
     /// Reads the settings again when their file has changed. With a mistake in it, the old ones
@@ -14,15 +16,20 @@ impl App {
             return;
         }
         match self.reload() {
-            Ok(()) => self.info("Settings read again"),
+            Ok(()) => {
+                terminal::paint(theme().bg);
+                self.info("Settings read again");
+            }
             Err(error) => self.error(format!("Settings not changed: {error:#}")),
         }
     }
 
     /// Reads the settings and applies what differs, so what a key changed since stays otherwise.
     fn reload(&mut self) -> Result<()> {
-        let new = Settings::load(&self.settings.path)?;
+        let mut new = Settings::load(&self.settings.path)?;
         keymap::customize(&new.keys)?;
+        new.picked_theme = self.settings.picked_theme;
+        theme::set(new.palette());
         let old = std::mem::replace(&mut self.settings, new);
         if self.settings.list != old.list {
             self.list.set_up(self.settings.list);
@@ -47,6 +54,8 @@ mod tests {
     use std::fs;
 
     use super::super::tests::app;
+    use crate::cli::ThemeChoice;
+    use crate::ui::theme::{DARK, LIGHT, theme};
 
     #[test]
     fn a_change_is_taken_up_and_a_mistake_is_not() {
@@ -62,5 +71,19 @@ mod tests {
 
         assert!(!app.stacked && mistake.is_err());
         assert_eq!(app.sidebar.view_names().collect::<Vec<_>>(), ["Ada"]);
+    }
+
+    #[test]
+    fn the_theme_changes_unless_the_command_line_picked_one() {
+        let (dir, mut app) = app();
+        app.settings.path = dir.path().join("settings.toml");
+        fs::write(&app.settings.path, "theme = \"light\"\n").expect("written");
+
+        app.reload().expect("settings");
+        let changed = theme().bg;
+        app.settings.picked_theme = Some(ThemeChoice::Dark);
+        app.reload().expect("settings");
+
+        assert_eq!((changed, theme().bg), (LIGHT.bg, DARK.bg));
     }
 }

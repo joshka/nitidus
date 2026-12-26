@@ -41,6 +41,10 @@ pub struct Cli {
 pub enum CliCommand {
     /// Open fake accounts, no login needed.
     Demo(DemoArgs),
+
+    /// Send what is due from every account and exit, for a scheduler to run while nitidus is
+    /// closed.
+    Send,
 }
 
 /// How the demo runs.

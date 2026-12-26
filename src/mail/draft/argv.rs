@@ -26,9 +26,20 @@ impl Draft {
     pub fn submit_argv(&self, body_path: &str, submit: Submit) -> Vec<String> {
         let mut argv = command_words(&self.kind).unwrap_or_else(|| words(&["message", "compose"]));
         argv.extend(self.header_flags(body_path));
+        if self.kind.source().is_some() {
+            argv.extend(words(&["--posting-style", "none"]));
+        }
         argv.extend(self.attach_flags());
         argv.extend(routing_flags(submit));
         argv.extend(source_id(&self.kind));
+        argv
+    }
+
+    /// The command that builds this draft as a new message and prints it, whatever it answers.
+    pub fn build_argv(&self, body_path: &str) -> Vec<String> {
+        let mut argv = words(&["message", "compose"]);
+        argv.extend(self.header_flags(body_path));
+        argv.extend(self.attach_flags());
         argv
     }
 
@@ -48,9 +59,6 @@ impl Draft {
         flags.extend(["--subject".to_owned(), self.subject.clone()]);
         flags.extend(["--body-file".to_owned(), body_path.to_owned()]);
         flags.extend(words(&["--signature", ""]));
-        if source(&self.kind).is_some() {
-            flags.extend(words(&["--posting-style", "none"]));
-        }
         flags
     }
 
@@ -84,15 +92,8 @@ fn routing_flags(submit: Submit) -> Vec<String> {
 
 /// `-- <id>` for a reply or forward, nothing otherwise.
 fn source_id(kind: &ComposeKind) -> Vec<String> {
-    source(kind).map_or_default(|source| words(&["--", &source.id]))
-}
-
-/// The message a reply or forward is built from.
-fn source(kind: &ComposeKind) -> Option<&super::MessageRef> {
-    match kind {
-        ComposeKind::Reply { source, .. } | ComposeKind::Forward(source) => Some(source),
-        ComposeKind::New | ComposeKind::Draft(_) => None,
-    }
+    kind.source()
+        .map_or_default(|source| words(&["--", &source.id]))
 }
 
 /// Owned argv words.

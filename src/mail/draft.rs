@@ -6,7 +6,9 @@
 
 mod argv;
 mod file;
+mod kept;
 mod saved;
+mod thread;
 
 use std::path::{Path, PathBuf};
 
@@ -14,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 pub use self::argv::template_argv;
 pub use self::file::split_addresses;
+pub use self::thread::Thread;
 use super::envelope::Address;
 use super::selection::MessageRef;
 
@@ -46,6 +49,16 @@ pub enum ComposeKind {
 
     /// A saved draft, opened again; what is sent or saved replaces it.
     Draft(MessageRef),
+}
+
+impl ComposeKind {
+    /// The message a reply or forward is built from.
+    pub fn source(&self) -> Option<&MessageRef> {
+        match self {
+            Self::Reply { source, .. } | Self::Forward(source) => Some(source),
+            Self::New | Self::Draft(_) => None,
+        }
+    }
 }
 
 /// Who a reply goes to.
@@ -100,6 +113,10 @@ pub struct Template {
     /// Files to attach: those of a saved draft, written out again.
     #[serde(skip)]
     pub files: Vec<PathBuf>,
+
+    /// The conversation it belongs to.
+    #[serde(skip)]
+    pub thread: Option<Thread>,
 }
 
 /// An attachment a template names.
@@ -138,6 +155,10 @@ pub struct Draft {
 
     /// Attachments the source brings along (a forward), named only.
     pub carried: Vec<String>,
+
+    /// The conversation it belongs to, `None` when it starts one.
+    #[serde(default)]
+    pub thread: Option<Thread>,
 }
 
 impl Draft {
@@ -159,6 +180,7 @@ impl Draft {
             body: template.body,
             attach: template.files,
             carried,
+            thread: template.thread,
         }
     }
 

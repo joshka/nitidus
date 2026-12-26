@@ -4,6 +4,8 @@
 //! stay at 4.5:1 or more on every surface they are drawn on, and `faint`
 //! (labels, read dates, signatures) at 3:1 or more, never on `selected`.
 
+use std::cell::Cell;
+
 use ratatui::style::{Color, Style};
 
 /// A palette, named by role.
@@ -103,17 +105,20 @@ pub const LIGHT: Theme = Theme {
     band: Color::Rgb(0xf0, 0xf1, 0xf6),
 };
 
-/// The palette chosen at startup.
-static ACTIVE: std::sync::OnceLock<Theme> = std::sync::OnceLock::new();
+// Per thread, as only the screen's thread draws and tests must not share it.
+thread_local! {
+    /// The palette in use.
+    static ACTIVE: Cell<Theme> = const { Cell::new(DARK) };
+}
 
-/// Sets the theme once, at startup.
+/// Sets the theme, from the next frame on.
 pub fn set(theme: Theme) {
-    let _already_set = ACTIVE.set(theme);
+    ACTIVE.set(theme);
 }
 
 /// The active theme, dark unless set.
 pub fn theme() -> Theme {
-    *ACTIVE.get_or_init(|| DARK)
+    ACTIVE.get()
 }
 
 impl Theme {

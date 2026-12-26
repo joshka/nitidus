@@ -202,7 +202,7 @@ impl From<Keyword> for Flag {
 }
 
 /// The keywords nitidus reads and sets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Keyword {
     /// The message has been read.
     Seen,
@@ -226,7 +226,7 @@ impl Keyword {
 }
 
 /// Whether a flag command sets or clears its keyword.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum FlagChange {
     /// Set the keyword.
     Add,
