@@ -37,6 +37,7 @@ expression: "help.join(\"\\n\")"
     ctrl-f  find in the message
          =  reading width / whole pane
        L B  links / open in browser
+         ,  load images from the web
        1 9  first … ninth link
        . U  answer, copy code or open page / unsubscribe
        H Y  source / copy part to clipboard

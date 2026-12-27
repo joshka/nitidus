@@ -1,7 +1,11 @@
 //! HTML bodies as text for a terminal: laid out at a width, without what the page hides.
 
+mod images;
+
 use html2text::config::{self, Config};
 use html2text::render::{RichAnnotation, TaggedLine, TextDecorator};
+
+pub use self::images::{Showing, Tag, tags};
 
 /// The narrowest width HTML is laid out at, so a tiny pane still gets readable text.
 const MIN_WIDTH: usize = 20;
@@ -25,6 +29,9 @@ pub struct Run {
 
     /// How it is set apart.
     pub looks: Vec<Look>,
+
+    /// The image that goes here, by its place among the page's images. The run then has no text.
+    pub image: Option<usize>,
 }
 
 /// One way text is set apart.
@@ -47,16 +54,28 @@ pub enum Look {
 }
 
 /// `html` laid out at `width`, a list of runs for each line. Headings start with `#`, quotes with
-/// `>` and list items with `*`.
-pub fn lines(html: &str, width: usize) -> Vec<Vec<Run>> {
-    let laid_out = shared(config::rich())
-        .unicode_strikeout(false)
-        .lines_from_read(html.as_bytes(), width.max(MIN_WIDTH));
+/// `>` and list items with `*`. `showing` says how each of its images is shown, in order; those
+/// past its end are shown as their own words.
+pub fn lines(html: &str, width: usize, showing: &[Showing]) -> Vec<Vec<Run>> {
+    let laid_out = lay_out(html, width.max(MIN_WIDTH), showing);
     let lines = laid_out.map_or_else(
         |_| vec![vec![Run::plain(html)]],
         |lines| lines.iter().map(runs).collect(),
     );
-    tidy(lines, |line| line.iter().all(|run| is_blank(&run.text)))
+    tidy(lines, |line| line.iter().all(Run::is_blank))
+}
+
+/// The lines `html2text` makes of `html`, with places left for the images shown.
+fn lay_out(
+    html: &str,
+    width: usize,
+    showing: &[Showing],
+) -> Result<Vec<TaggedLine<Vec<RichAnnotation>>>, html2text::Error> {
+    let config = shared(config::rich()).unicode_strikeout(false);
+    let page = config.parse_html(html.as_bytes())?;
+    images::label(&page, showing);
+    let tree = config.dom_to_render_tree(&page)?;
+    config.render_to_lines(tree, width)
 }
 
 /// `html` as plain text wrapped at `width`, its links as footnotes; the HTML itself when it can't
@@ -76,7 +95,7 @@ pub fn plain(html: &str, width: usize) -> String {
 pub fn links(html: &str) -> (Vec<String>, String) {
     let mut links = Vec::new();
     let mut text = String::new();
-    for line in lines(html, LINKS_WIDTH) {
+    for line in lines(html, LINKS_WIDTH, &[]) {
         for run in line {
             match run.link {
                 Some(link) => links.push(link),
@@ -101,11 +120,11 @@ fn shared<D: TextDecorator>(config: Config<D>) -> Config<D> {
 fn runs(line: &TaggedLine<Vec<RichAnnotation>>) -> Vec<Run> {
     let mut runs: Vec<Run> = line
         .tagged_strings()
-        .map(|tagged| Run::new(&tagged.s, &tagged.tag))
+        .flat_map(|tagged| images::split(Run::new(&tagged.s, &tagged.tag)))
         .collect();
     while let Some(last) = runs.last_mut() {
         last.text.truncate(last.text.trim_end().len());
-        if !last.text.is_empty() {
+        if !last.text.is_empty() || last.image.is_some() {
             break;
         }
         runs.pop();
@@ -150,7 +169,13 @@ impl Run {
             text: text.to_owned(),
             link,
             looks: annotations.iter().filter_map(look).collect(),
+            image: None,
         }
+    }
+
+    /// Whether it shows as nothing.
+    fn is_blank(&self) -> bool {
+        self.image.is_none() && is_blank(&self.text)
     }
 }
 
@@ -206,17 +231,23 @@ mod tests {
 
     #[test]
     fn runs_keep_what_sets_text_apart() {
-        let lines = lines("<p>A <b>bold</b> <a href='https://a.test'>link</a></p>", 40);
+        let lines = lines(
+            "<p>A <b>bold</b> <a href='https://a.test'>link</a></p>",
+            40,
+            &[],
+        );
 
         let bold = Run {
             text: "bold".to_owned(),
             link: None,
             looks: vec![Look::Bold],
+            image: None,
         };
         let link = Run {
             text: "link".to_owned(),
             link: Some("https://a.test".to_owned()),
             looks: Vec::new(),
+            image: None,
         };
         assert_eq!(lines, [[Run::plain("A "), bold, Run::plain(" "), link]]);
     }

@@ -48,6 +48,7 @@ fn chip_keys() -> ChipKeys {
         suggested: key(ReadAction::Suggested),
         unsubscribe: key(ReadAction::Unsubscribe),
         conversation: key(ReadAction::Conversation),
+        images: key(ReadAction::Images),
     }
 }
 
@@ -74,6 +75,7 @@ impl App {
         }
         self.render_drawer(frame, main);
         self.render_overlay(frame, main);
+        self.reader.pictures.draw(frame.buffer_mut());
     }
 
     /// The title bar.

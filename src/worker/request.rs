@@ -6,6 +6,7 @@ use anyhow::{Result, bail};
 use jiff::Timestamp;
 
 use super::leftovers::clear;
+use super::pictures::{self, Wanted};
 use super::response::{Response, Write};
 use super::{AccountSpec, Lane, Reach};
 use crate::mail::{
@@ -36,6 +37,12 @@ pub enum Request {
 
     /// Read a message's raw source.
     Source(MessageRef),
+
+    /// Read images that came with a message.
+    Pictures(MessageRef, Vec<Wanted>),
+
+    /// Ask web servers for images a message only points to.
+    RemotePictures(MessageRef, Vec<Wanted>),
 
     /// Set or clear a keyword.
     Flag(FlagUpdate),
@@ -216,6 +223,7 @@ impl Request {
             | Self::Mailboxes
             | Self::Read(_)
             | Self::Source(_)
+            | Self::Pictures(..)
             | Self::Labels(_)
             | Self::Masks
             | Self::MaskedAddresses
@@ -225,6 +233,7 @@ impl Request {
             Self::Contacts | Self::Counts | Self::Fetch(_) | Self::ClearOthers(_) => {
                 Lane::Background
             }
+            Self::RemotePictures(..) => Lane::Web,
             Self::Flag(_)
             | Self::Move(_)
             | Self::Copy(_)
@@ -258,6 +267,15 @@ impl Request {
             Self::Envelopes(listing) => envelopes(client, &listing),
             Self::Read(message) | Self::Fetch(message) => read(client, &message),
             Self::Source(message) => source(client, message),
+            Self::Pictures(message, wanted) => {
+                let arrived = pictures::here(client, &message, wanted);
+                answer("read images", arrived, |arrived| {
+                    Response::Pictures(message, arrived)
+                })
+            }
+            Self::RemotePictures(message, wanted) => {
+                Response::RemotePictures(message, pictures::remote(&wanted))
+            }
             Self::Flag(update) => flag(client, &update),
             Self::Move(transfer) => moved(client, &transfer),
             Self::Copy(transfer) => copied(client, &transfer),

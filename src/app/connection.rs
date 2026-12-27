@@ -49,6 +49,8 @@ impl App {
             | Response::MailboxesChanged(_)
             | Response::Template(_)
             | Response::Submitted(..)
+            | Response::Pictures(..)
+            | Response::RemotePictures(..)
             | Response::Downloaded(..) => {}
         }
     }

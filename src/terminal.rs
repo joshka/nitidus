@@ -9,6 +9,7 @@ use std::io::Write as _;
 use anyhow::Result;
 use ratatui::DefaultTerminal;
 use ratatui::style::Color;
+use ratatui_image::picker::Picker;
 
 use crate::settings::Mouse;
 
@@ -23,6 +24,12 @@ const REPORT_MOUSE: &str = "\x1b[?1000h\x1b[?1006h";
 
 /// Stops both.
 const REPORT_NOTHING: &str = "\x1b[?1006l\x1b[?1000l\x1b[?1004l";
+
+/// How the terminal draws images, by asking it. The answers come back like key presses, so this
+/// goes before any is read. `None` when it answers nothing.
+pub fn graphics() -> Option<Picker> {
+    Picker::from_query_stdio().ok()
+}
 
 /// Starts hearing about focus, and about the mouse when it is wanted.
 pub fn listen(mouse: Mouse) {

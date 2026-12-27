@@ -442,6 +442,7 @@ pub const MESSAGES: &[Fake] = &[
         ..Fake::DEFAULT
     },
     Fake {
+        id: Some("digest-41"),
         from: ("Terminal Digest", "hello@digest.test"),
         subject: "Terminal Digest 41: small tools, big wins",
         hours_ago: 14,
@@ -562,11 +563,12 @@ pub const FILLER_BODY: &str = "An older message, here so the mailbox spans more 
 const DIGEST: &str = "<html><head><style>.preview { display: none }</style></head><body>
 <div class=\"preview\">Stacked changes, tapes and three more &zwnj;&nbsp;&zwnj;&nbsp;</div>
 <table width=\"600\"><tr><td>
-<table><tr><td><img src=\"https://digest.test/logo.png\" alt=\"Terminal Digest\"></td>
+<table><tr><td><img src=\"https://images.digest.test/logo.png\" alt=\"Terminal Digest\"></td>
 <td><a href=\"https://digest.test/41?from=mail&amp;to=web\">Read online</a></td></tr></table>
 </td></tr><tr><td>
 <h2>Small tools, big wins</h2>
 <p>This week: <b>five tools</b> that replace a <em>browser tab</em>, and one that <s>needs</s> gets a new home.</p>
+<p><img src=\"cid:chart@digest.test\" width=\"480\" alt=\"Readers per month, up to 17,600 in December\"></p>
 <ul><li><a href=\"https://digest.test/41/jj\">Stacked changes</a> without the ceremony</li>
 <li><a href=\"https://digest.test/41/tapes\">Tapes</a> that test what a terminal shows</li></ul>
 <h3>Try it</h3><pre>jj new trunk
@@ -574,7 +576,7 @@ jj describe -m \"One thing\"</pre>
 <blockquote>I stopped being afraid of rebasing. <b>Truly.</b></blockquote>
 <table><tr><th>Tool</th><th>Stars</th></tr><tr><td>jj</td><td>31k</td></tr><tr><td>betamax</td><td>2k</td></tr></table>
 </td></tr><tr><td><p>You get this because you signed up at digest.test.</p>
-<img src=\"https://digest.test/seen.gif\" width=\"1\" height=\"1\"></td></tr></table></body></html>";
+<img src=\"https://images.digest.test/seen.gif\" width=\"1\" height=\"1\"></td></tr></table></body></html>";
 
 #[cfg(test)]
 mod tests {

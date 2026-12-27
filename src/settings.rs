@@ -138,6 +138,24 @@ pub struct ReadSettings {
 
     /// The most columns a message's text is wrapped to.
     pub width: u16,
+
+    /// How the images in HTML mail are drawn.
+    pub images: Images,
+}
+
+/// How the images in HTML mail are drawn.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Images {
+    /// As themselves where the terminal can, else as their words.
+    #[default]
+    Auto,
+
+    /// As themselves where the terminal can, else in colored blocks.
+    Blocks,
+
+    /// Never; as their words.
+    Off,
 }
 
 /// How long things can be taken back.
@@ -236,6 +254,7 @@ impl Default for ReadSettings {
             seen_after: 1.0,
             fetch_ahead: 2,
             width: 84,
+            images: Images::default(),
         }
     }
 }

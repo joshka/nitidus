@@ -8,6 +8,7 @@
 //! - [`model`] holds the mailboxes as the user sees them, over the copy [`store`] keeps on disk.
 //! - [`worker`] runs requests on threads of their own, each over a [`mail`] session, which runs
 //!   Himalaya's commands in-process and decodes their JSON.
+//! - [`picture`] decodes the images in mail, and [`web`] fetches those the user asks for.
 //! - [`ui`] holds the components, each owning its state and drawing itself.
 //! - [`system`] and [`terminal`] are the edges: the editor, the opener, and the terminal itself.
 
@@ -16,11 +17,13 @@ mod cli;
 mod demo;
 mod mail;
 mod model;
+mod picture;
 mod settings;
 mod store;
 mod system;
 mod terminal;
 mod ui;
+mod web;
 mod worker;
 
 use anyhow::{Result, bail};

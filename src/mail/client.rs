@@ -2,6 +2,7 @@
 
 mod contacts;
 mod holding;
+mod images;
 mod jmap;
 mod keywords;
 mod masked;

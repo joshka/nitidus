@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::envelope::Address;
+use super::image::{Image, Source};
 use super::{Invitation, html};
 
 /// The schemes the link picker offers.
@@ -94,6 +95,10 @@ pub struct Part {
     /// Its media type, lowercased.
     #[serde(default)]
     mime: String,
+
+    /// What its HTML calls it by (`cid:`), when that needs it.
+    #[serde(default, rename = "contentId")]
+    content_id: Option<String>,
 }
 
 impl Message {
@@ -137,6 +142,33 @@ impl Message {
         let mut parts = self.parts.iter();
         let part = parts.find(|part| part.mime == "text/calendar")?;
         Some(&part.id)
+    }
+
+    /// The images its HTML shows, in order.
+    pub fn images(&self) -> Vec<Image> {
+        let tags = self.html.as_deref().map_or_default(html::tags);
+        tags.into_iter().map(|tag| self.image(tag)).collect()
+    }
+
+    /// The image `tag` asks for. One that is sent along takes its file name where it has no words.
+    fn image(&self, tag: html::Tag) -> Image {
+        let mut source = Source::of(&tag.address);
+        let mut words = tag.words;
+        if let Source::Embedded { content_id, part } = &mut source {
+            let mut parts = self.parts.iter();
+            let named = parts.find(|part| part.content_id.as_ref() == Some(content_id));
+            *part = named.map(|named| named.id.clone());
+            let file = named.and_then(|named| named.filename.clone());
+            if words.trim().is_empty() {
+                words = file.unwrap_or_else(|| "image".to_owned());
+            }
+        }
+        Image {
+            source,
+            words,
+            width: tag.width,
+            height: tag.height,
+        }
     }
 
     /// The event the message invites to, changes or calls off.

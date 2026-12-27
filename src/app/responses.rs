@@ -9,7 +9,12 @@ use crate::mail::{DeleteAction, Draft, Message, MessageRef, Receipt};
 use crate::worker::{BringBack, Failure, ListingPurpose, Reach, Response, Ticket, Write};
 
 /// What is asked for without the user wanting it just then, so a failure needs no mention.
-const UNASKED: [&str; 3] = ["count", "ask for masked addresses", "read contacts"];
+const UNASKED: [&str; 4] = [
+    "count",
+    "ask for masked addresses",
+    "read contacts",
+    "read images",
+];
 
 impl Awaiting {
     /// Whether nobody is waiting to see it, so a failure needs no mention.
@@ -50,6 +55,10 @@ impl App {
             }
             Response::Message(message) => self.message_arrived(settles.as_ref(), *message),
             Response::Source(message, source) => self.source_read(&message, source),
+            Response::Pictures(message, arrived) => self.pictures_arrived(&message, arrived),
+            Response::RemotePictures(message, arrived) => {
+                self.remote_pictures_arrived(&message, arrived);
+            }
             Response::MailChanged => self.last_check = None,
             Response::Labels(placed) => self.pick_label(placed),
             Response::Wrote(write, receipt) => self.wrote(settles.as_ref(), &write, &receipt),
