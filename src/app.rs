@@ -41,6 +41,7 @@ mod senders;
 mod snooze;
 mod stock;
 mod sync;
+mod tasks;
 mod themes;
 mod triage;
 mod view;

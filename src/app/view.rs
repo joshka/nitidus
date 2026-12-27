@@ -246,7 +246,7 @@ impl App {
                 frame.render_widget(picker, area);
             }
             Some(Overlay::Agenda(panel)) => frame.render_widget(panel, area),
-            Some(Overlay::Event(form)) => frame.render_widget(form, area),
+            Some(Overlay::Event(form) | Overlay::Task(form)) => frame.render_widget(form, area),
             Some(Overlay::Theme(picker)) => frame.render_widget(picker, area),
             Some(Overlay::Go) => frame.render_widget(&self.go_panel(), area),
             Some(Overlay::Copy) => frame.render_widget(&self.copy_panel(), area),

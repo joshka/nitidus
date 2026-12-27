@@ -44,7 +44,7 @@ fn every_calendar_is_listed_with_each_time_of_what_repeats() {
     let lunch = find(&agenda, "Lunch with Barbara").expect("the lunch");
     let choirs = agenda.events.iter().filter(|event| event.title == "Choir");
 
-    assert_eq!(names, ["Home", "Work"]);
+    assert_eq!(names, ["Home", "Tasks", "Work"]);
     assert_eq!((lunch.guests, lunch.repeats), (1, false));
     assert!(choirs.count() > 50, "a year of them");
 }
@@ -136,4 +136,23 @@ fn a_wrong_password_is_named_as_the_trouble() {
 
     let said = "the calendar server refused the username or password";
     assert_eq!(error.to_string(), said);
+}
+
+#[test]
+fn a_task_is_ticked_off_unless_it_was_changed_meanwhile() {
+    let (mut server, agenda) = listed();
+    let find = |agenda: &Agenda| {
+        let mut tasks = agenda.tasks.iter();
+        tasks.find(|task| task.title == "Water the plants").cloned()
+    };
+    let plants = find(&agenda).expect("the plants");
+
+    server.tick(&plants).expect("ticked off");
+    let again = server.tick(&plants).expect_err("a refusal");
+
+    assert!(again.is::<ChangedMeanwhile>(), "{again:#}");
+    let after = relist(server.as_mut()).tasks.into_iter();
+    let after = after.filter(|task| task.id == plants.id);
+    let done: Vec<bool> = after.map(|task| task.done).collect();
+    assert_eq!(done, [true, false], "done today, and to do next week");
 }

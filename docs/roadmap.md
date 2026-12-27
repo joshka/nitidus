@@ -17,5 +17,6 @@ Roughly in order; each is one change with tests and, when visible, a tape.
 1. Larger: a unified inbox across accounts.
 1. Calendar: move an event that repeats, one time of it or all; add an accepted invitation when the
    server doesn't; write offline ([decision 8](decisions/0008-calendars.md)).
+1. Tasks: make one from a message, with a link back to it; move one that repeats.
 1. Images in mail: keep them in the local copy to show offline, and show them in whole conversations
    ([decision 7](decisions/0007-images-in-mail.md)).

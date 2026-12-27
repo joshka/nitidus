@@ -81,6 +81,9 @@ nitidus demo             # a fake Maildir account, no login needed
 - Calendar, over CalDAV (tried with Fastmail and Radicale): `g c` shows what is coming up across all
   your calendars, and makes, changes and deletes events. An invitation shows what it clashes with
   and what else is on that day. An event someone changed meanwhile is never overwritten.
+- Tasks, from the same server: the calendar lists what is overdue, due and for whenever, and `x`
+  ticks one off or takes that back. `t` adds one; they are changed and deleted as events are.
+  Ticking off a task that repeats leaves the next time to do.
 - Masked addresses, where the account has them (Fastmail): make one for a site, see what each gets,
   and stop the mail of one that gets junk. They are in the `ctrl-k` box.
 - One box (`ctrl-k` or `:`) for any command, mailbox, view, person to write to or hear from, or
@@ -94,7 +97,7 @@ nitidus demo             # a fake Maildir account, no login needed
 | --------------------------------- | ----------------------------------------------------------------------- |
 | `j` `k` `home` `G`, `tab` `h` `l` | move, switch pane                                                       |
 | `g` then a key                    | go to a mailbox or view; `gg` is the top                                |
-| `g` `c`                           | the calendar: `n` new, `enter` change, `d` delete                       |
+| `g` `c`                           | the calendar: `n` event, `t` task, `enter` change, `d` delete, `x` done |
 | `ctrl-k` or `:`                   | find any command, mailbox, person or message by typing                  |
 | `enter`, `esc`                    | open, back / clear marks / clear search                                 |
 | `s` `f`, `I` `N`                  | toggle read / flag, mark read / unread                                  |

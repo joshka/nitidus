@@ -7,6 +7,7 @@ use ratatui::crossterm::event::KeyEvent;
 
 use super::App;
 use super::overlay::{Overlay, PromptFor};
+use crate::calendar::Due;
 use crate::mail::When;
 use crate::ui::dates;
 use crate::ui::overlay::{Outcome, Picker, Prompt};
@@ -161,6 +162,27 @@ fn placed(words: &[&str], first: Date) -> Option<When> {
         _ => return None,
     };
     Some(when)
+}
+
+/// When a task is due that `text` names: a day, or a time on one. `None` when it names none.
+pub(super) fn due(text: &str, now: &ZonedDateTime) -> Option<Due> {
+    let text = text.to_lowercase();
+    let mut words = text.split_whitespace();
+    let on = day(words.next()?, now.date())?;
+    let due = match words.next() {
+        None => Due::Day(on),
+        Some(word) => Due::At(at(on, time(word)?)?),
+    };
+    words.next().is_none().then_some(due)
+}
+
+/// `due` as [`due`] reads it, blank for whenever.
+pub(super) fn written_due(due: Option<Due>) -> String {
+    match due {
+        None => String::new(),
+        Some(Due::Day(day)) => day.to_string(),
+        Some(Due::At(moment)) => dates::local(moment).strftime("%Y-%m-%d %H:%M").to_string(),
+    }
 }
 
 /// `when` as [`span`] reads it.
@@ -329,6 +351,18 @@ mod tests {
     #[case::nothing("")]
     fn what_is_no_time_for_an_event_is_refused(#[case] text: &str) {
         assert_eq!(span(text, &now()), None);
+    }
+
+    #[rstest]
+    #[case::a_day("fri", Some("2020-06-19"))]
+    #[case::a_time("tomorrow 5pm", Some("2020-06-18 17:00"))]
+    #[case::hours("fri 12:00-13:00", None)]
+    #[case::days("mon to wed", None)]
+    fn a_task_is_due_a_day_or_a_time(#[case] text: &str, #[case] expected: Option<&str>) {
+        let due = due(text, &now());
+
+        let written = due.map(|due| written_due(Some(due)));
+        assert_eq!(written.as_deref(), expected);
     }
 
     #[test]

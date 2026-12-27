@@ -1,4 +1,5 @@
-//! What is coming up, over every calendar: a floating panel with a band for each day.
+//! What is coming up and what is to be done, over every calendar: a floating panel with a band for
+//! each day, and for tasks that are late, for whenever, or done today.
 
 use itertools::Itertools as _;
 use jiff::Timestamp;
@@ -12,7 +13,7 @@ use super::layout::{Emphasis, PaneFocus, Placeholder, below, line};
 use super::movement::Movement;
 use super::overlay::Outcome;
 use super::{dates, theme};
-use crate::calendar::{Agenda, Calendar, Event, Plan};
+use crate::calendar::{Agenda, Calendar, Due, Event, Task, Write};
 use crate::mail::When;
 
 /// The widest the panel is.
@@ -24,28 +25,61 @@ const HOURS: usize = 15;
 /// The columns for a calendar's name.
 const CALENDAR: usize = 14;
 
+/// The mark of what happens more than once.
+const REPEATS: &str = "  ↻";
+
 /// The keys shown at the foot of the panel.
-const KEYS: &str = "enter change   n new   d delete   esc close";
+const KEYS: &str = "enter change   n new event   t new task   d delete   x task done   esc close";
 
 /// The panel.
 pub struct AgendaPanel {
     /// The calendars.
     calendars: Vec<Calendar>,
 
-    /// What is coming up, the soonest first.
-    events: Vec<Event>,
+    /// What is coming up and to be done, in the order shown.
+    items: Vec<Item>,
 
-    /// The day today.
-    today: Date,
+    /// The moment it shows things as of.
+    now: Timestamp,
 
-    /// The highlighted event.
+    /// The highlighted item.
     selected: usize,
 
     /// Why this may be out of date, or that it is being listed.
     pub standing: Option<String>,
 }
 
-/// What to do with an event.
+/// Something in the panel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Item {
+    /// Something that happens.
+    Event(Event),
+
+    /// Something to do.
+    Task(Task),
+}
+
+/// What items are listed under, in the order shown. What can be done today comes before the days
+/// to come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Band {
+    /// Tasks that should have been done.
+    Overdue,
+
+    /// Today.
+    Today,
+
+    /// Tasks for whenever.
+    Undated,
+
+    /// Tasks done today.
+    Done,
+
+    /// A later day.
+    Later(Date),
+}
+
+/// What to do with an event or a task.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Chosen {
     /// Make a new one on this day.
@@ -56,6 +90,62 @@ pub enum Chosen {
 
     /// Delete this one.
     Delete(Box<Event>),
+
+    /// Make a new task.
+    NewTask,
+
+    /// Change this task.
+    ChangeTask(Box<Task>),
+
+    /// Delete this task.
+    DeleteTask(Box<Task>),
+
+    /// Mark this task done, or to be done again.
+    Tick(Box<Task>),
+}
+
+impl Item {
+    /// What an event or task that is still there after listing again is known by.
+    fn key(&self) -> (&str, Option<Timestamp>, Option<i64>, bool) {
+        match self {
+            Self::Event(event) => (&event.id, Some(event.starts()), None, false),
+            Self::Task(task) => (&task.id, None, task.time, task.done),
+        }
+    }
+
+    /// The band it is listed under at `now`.
+    fn band(&self, now: Timestamp) -> Band {
+        let today = dates::local(now).date();
+        let on = |moment| match dates::local(moment).date() {
+            day if day > today => Band::Later(day),
+            _ => Band::Today,
+        };
+        match self {
+            Self::Event(event) => on(event.starts()),
+            Self::Task(task) if task.done => Band::Done,
+            Self::Task(task) => match task.due {
+                None => Band::Undated,
+                Some(due) if due.is_over(now) => Band::Overdue,
+                Some(due) => on(due.moment()),
+            },
+        }
+    }
+
+    /// The moment it is sorted by within its band.
+    fn moment(&self) -> Option<Timestamp> {
+        match self {
+            Self::Event(event) => Some(event.starts()),
+            Self::Task(task) => task.due.map(Due::moment),
+        }
+    }
+
+    /// The id of the calendar it is in.
+    fn calendar(&self) -> &str {
+        match self {
+            Self::Event(event) => &event.calendar,
+            Self::Task(task) => &task.calendar,
+        }
+    }
 }
 
 impl AgendaPanel {
@@ -63,8 +153,8 @@ impl AgendaPanel {
     pub fn new(agenda: &Agenda, now: Timestamp) -> Self {
         let mut panel = Self {
             calendars: Vec::new(),
-            events: Vec::new(),
-            today: dates::local(now).date(),
+            items: Vec::new(),
+            now,
             selected: 0,
             standing: None,
         };
@@ -72,25 +162,35 @@ impl AgendaPanel {
         panel
     }
 
-    /// Shows `agenda` instead, with the same event highlighted if it is still there.
+    /// Shows `agenda` instead, with the same item highlighted if it is still there.
     pub fn show(&mut self, agenda: &Agenda, now: Timestamp) {
-        let before = self.events.get(self.selected).cloned();
+        let before = self.items.get(self.selected).cloned();
+        self.now = now;
         self.calendars.clone_from(&agenda.calendars);
         let events = agenda.events.iter().filter(|event| event.ends() > now);
-        self.events = events.cloned().collect();
-        let same = |event: &Event| {
-            let before = before.as_ref();
-            before.is_some_and(|before| event.id == before.id && event.when == before.when)
-        };
-        let last = self.events.len().saturating_sub(1);
-        let found = self.events.iter().position(same);
+        let events = events.cloned().map(Item::Event);
+        let tasks = agenda.tasks.iter().cloned().map(Item::Task);
+        self.items = tasks.chain(events).collect();
+        self.items
+            .sort_by_key(|item| (item.band(now), item.moment()));
+        let same = |item: &Item| before.as_ref().is_some_and(|old| old.key() == item.key());
+        let last = self.items.len().saturating_sub(1);
+        let found = self.items.iter().position(same);
         self.selected = found.unwrap_or(self.selected.min(last));
     }
 
-    /// Highlights the event that is as `plan` says, if it is listed.
-    pub fn highlight(&mut self, plan: &Plan) {
-        let mut events = self.events.iter();
-        if let Some(index) = events.position(|event| event.plan() == *plan) {
+    /// Highlights what `write` made or changed, if it is listed.
+    pub fn highlight(&mut self, write: &Write) {
+        let shows = |item: &Item| match (item, write) {
+            (Item::Event(event), Write::Create(_, plan) | Write::Change(_, plan)) => {
+                event.plan() == *plan
+            }
+            (Item::Task(task), Write::CreateTask(_, todo) | Write::ChangeTask(_, todo)) => {
+                task.plan() == *todo
+            }
+            (Item::Event(_) | Item::Task(_), _) => false,
+        };
+        if let Some(index) = self.items.iter().position(shows) {
             self.selected = index;
         }
     }
@@ -104,8 +204,12 @@ impl AgendaPanel {
         let movement = match key.code {
             KeyCode::Esc | KeyCode::Char('q') => return Outcome::Cancelled,
             KeyCode::Char('n') => return Outcome::Done(Chosen::New(self.day())),
-            KeyCode::Enter | KeyCode::Char('e') => return self.choose(Chosen::Change),
-            KeyCode::Char('d') => return self.choose(Chosen::Delete),
+            KeyCode::Enter | KeyCode::Char('e') => {
+                return self.choose(Chosen::Change, Chosen::ChangeTask);
+            }
+            KeyCode::Char('d') => return self.choose(Chosen::Delete, Chosen::DeleteTask),
+            KeyCode::Char('t') => return Outcome::Done(Chosen::NewTask),
+            KeyCode::Char('x') => return self.tick(),
             KeyCode::Down | KeyCode::Char('j') => Movement::Down,
             KeyCode::Up | KeyCode::Char('k') => Movement::Up,
             KeyCode::PageDown | KeyCode::Char(' ') => Movement::PageDown,
@@ -114,82 +218,98 @@ impl AgendaPanel {
             KeyCode::End | KeyCode::Char('G') => Movement::Bottom,
             _ => return Outcome::Open,
         };
-        self.selected = movement.index(self.selected, self.events.len());
+        self.selected = movement.index(self.selected, self.items.len());
         Outcome::Open
     }
 
-    /// Does `what` with the highlighted event, if there is one.
-    fn choose(&self, what: impl FnOnce(Box<Event>) -> Chosen) -> Outcome<Chosen> {
-        let event = self.events.get(self.selected);
-        event.map_or(Outcome::Open, |event| {
-            Outcome::Done(what(Box::new(event.clone())))
-        })
+    /// Does `event` or `task` with the highlighted item, whichever it is.
+    fn choose(
+        &self,
+        event: impl FnOnce(Box<Event>) -> Chosen,
+        task: impl FnOnce(Box<Task>) -> Chosen,
+    ) -> Outcome<Chosen> {
+        match self.items.get(self.selected).cloned() {
+            Some(Item::Event(chosen)) => Outcome::Done(event(Box::new(chosen))),
+            Some(Item::Task(chosen)) => Outcome::Done(task(Box::new(chosen))),
+            None => Outcome::Open,
+        }
     }
 
-    /// The day of the highlighted event, today without one.
+    /// Marks the highlighted task done or not, if it is one.
+    fn tick(&self) -> Outcome<Chosen> {
+        match self.items.get(self.selected) {
+            Some(Item::Task(task)) => Outcome::Done(Chosen::Tick(Box::new(task.clone()))),
+            Some(Item::Event(_)) | None => Outcome::Open,
+        }
+    }
+
+    /// The day today.
+    fn today(&self) -> Date {
+        dates::local(self.now).date()
+    }
+
+    /// The day of the highlighted item, today for one that has none to come.
     fn day(&self) -> Date {
-        let event = self.events.get(self.selected);
-        event.map_or(self.today, |event| self.shown_on(event))
+        let item = self.items.get(self.selected);
+        match item.map(|item| item.band(self.now)) {
+            Some(Band::Later(day)) => day,
+            Some(Band::Overdue | Band::Today | Band::Undated | Band::Done) | None => self.today(),
+        }
     }
 
-    /// The day `event` is listed under: the one it starts, or today when it has started already.
-    fn shown_on(&self, event: &Event) -> Date {
-        dates::local(event.starts()).date().max(self.today)
-    }
-
-    /// The name of the calendar `event` is in.
-    fn calendar(&self, event: &Event) -> &str {
+    /// The name of the calendar with this `id`.
+    fn calendar(&self, id: &str) -> &str {
         let mut calendars = self.calendars.iter();
-        let calendar = calendars.find(|calendar| calendar.id == event.calendar);
+        let calendar = calendars.find(|calendar| calendar.id == id);
         calendar.map_or("", |calendar| calendar.name.as_str())
     }
 
-    /// The day bands and events as rows, each with the event it shows.
+    /// The bands and items as rows, each with the item it shows.
     fn rows(&self, width: usize) -> Vec<(Option<usize>, Line<'static>)> {
         let mut rows = Vec::new();
-        let days = self.events.iter().enumerate();
-        let days = days.chunk_by(|(_, event)| self.shown_on(event));
-        for (day, events) in &days {
-            rows.push((None, self.band(day)));
-            for (index, event) in events {
-                rows.push((Some(index), self.row(event, width)));
+        let items = self.items.iter().enumerate();
+        let bands = items.chunk_by(|(_, item)| item.band(self.now));
+        for (band, items) in &bands {
+            rows.push((None, self.heading(band)));
+            for (index, item) in items {
+                rows.push((Some(index), self.row(item, width)));
             }
         }
         rows
     }
 
-    /// The band above the events of `day`.
-    fn band(&self, day: Date) -> Line<'static> {
-        let near = match (day - self.today).get_days() {
-            0 => "Today · ",
-            1 => "Tomorrow · ",
-            _ => "",
+    /// The line above the items of `band`.
+    fn heading(&self, band: Band) -> Line<'static> {
+        let date = |day: Date| day.strftime("%A, %-d %B");
+        let name = match band {
+            Band::Overdue => "Overdue".to_owned(),
+            Band::Today => format!("Today · {}", date(self.today())),
+            Band::Undated => "To do, whenever".to_owned(),
+            Band::Done => "Done today".to_owned(),
+            Band::Later(day) if (day - self.today()).get_days() == 1 => {
+                format!("Tomorrow · {}", date(day))
+            }
+            Band::Later(day) => date(day).to_string(),
         };
-        let name = format!("  {near}{}", day.strftime("%A, %-d %B"));
-        Line::styled(name, Style::new().fg(theme().accent))
+        Line::styled(format!("  {name}"), Style::new().fg(theme().accent))
     }
 
-    /// One event: its hours, title and place, then its calendar at the right.
-    fn row(&self, event: &Event, width: usize) -> Line<'static> {
+    /// One item: its hours or box to tick, title and more, then its calendar at the right.
+    fn row(&self, item: &Item, width: usize) -> Line<'static> {
         let t = theme();
-        let place = event.place.as_ref();
-        let place = place.map_or_else(String::new, |place| format!("  {place}"));
-        let repeats = if event.repeats { "  ↻" } else { "" };
-        let invited = match event.guests {
-            0 => String::new(),
-            count => format!("  {}", guests(count)),
+        let (when, title, about) = match item {
+            Item::Event(event) => (hours(event), &event.title, about(event)),
+            Item::Task(task) => (self.box_to_tick(task), &task.title, repeating(task)),
         };
+        let done = matches!(item, Item::Task(task) if task.done);
         let room = width.saturating_sub(HOURS + CALENDAR + 4);
-        let title = cut(&event.title, room);
-        let about = cut(
-            &format!("{place}{repeats}{invited}"),
-            room - title.chars().count(),
-        );
+        let title = cut(title, room);
+        let about = cut(&about, room - title.chars().count());
         let gap = room - title.chars().count() - about.chars().count();
-        let calendar = cut(self.calendar(event), CALENDAR);
+        let calendar = cut(self.calendar(item.calendar()), CALENDAR);
         Line::from(vec![
-            Span::styled(format!("{:<HOURS$}", hours(event)), Style::new().fg(t.dim)),
-            Span::styled(title, Style::new().fg(t.fg)),
+            Span::styled(format!("{when:<HOURS$}"), Style::new().fg(t.dim)),
+            Span::styled(title, Style::new().fg(if done { t.dim } else { t.fg })),
             Span::styled(about, Style::new().fg(t.dim)),
             Span::styled(
                 format!("{:gap$}{calendar:>CALENDAR$}", ""),
@@ -197,6 +317,37 @@ impl AgendaPanel {
             ),
         ])
     }
+
+    /// The box `task` is ticked off in, with the time it is due today or the day it was due before.
+    fn box_to_tick(&self, task: &Task) -> String {
+        let due = task.due.filter(|_| !task.done);
+        let by = due.map_or_else(String::new, |due| {
+            let there = dates::local(due.moment());
+            match due {
+                _ if there.date() < self.today() => there.strftime("%-d %b").to_string(),
+                Due::At(_) => format!("by {}", there.strftime("%H:%M")),
+                Due::Day(_) => String::new(),
+            }
+        });
+        format!("{} {by}", if task.done { "☑" } else { "☐" })
+    }
+}
+
+/// What to say of `event` after its title: its place, that it repeats, and how many are invited.
+fn about(event: &Event) -> String {
+    let place = event.place.as_ref();
+    let place = place.map_or_else(String::new, |place| format!("  {place}"));
+    let repeats = if event.repeats { REPEATS } else { "" };
+    let invited = match event.guests {
+        0 => String::new(),
+        count => format!("  {}", guests(count)),
+    };
+    format!("{place}{repeats}{invited}")
+}
+
+/// What to say of `task` after its title: that it repeats.
+fn repeating(task: &Task) -> String {
+    task.time.map_or_else(String::new, |_| REPEATS.to_owned())
 }
 
 /// How many people are invited, in words.
@@ -248,14 +399,14 @@ impl Widget for &AgendaPanel {
         Line::styled(format!("  {KEYS}"), Style::new().fg(t.dim)).render(foot, buf);
         let list = below(panel, 2);
         let height = list.height.saturating_sub(2);
-        self.render_events(Rect { height, ..list }, buf);
+        self.render_items(Rect { height, ..list }, buf);
     }
 }
 
 impl AgendaPanel {
-    /// The events, scrolled so that the highlighted one is in sight with the band above it.
-    fn render_events(&self, area: Rect, buf: &mut Buffer) {
-        if self.events.is_empty() {
+    /// The items, scrolled so that the highlighted one is in sight with the band above it.
+    fn render_items(&self, area: Rect, buf: &mut Buffer) {
+        if self.items.is_empty() {
             Placeholder("nothing coming up").render(area, buf);
             return;
         }
@@ -315,6 +466,16 @@ mod tests {
         }
     }
 
+    /// The calendar they are in.
+    fn home() -> Vec<Calendar> {
+        vec![Calendar {
+            id: "home".to_owned(),
+            name: "Home".to_owned(),
+            events: true,
+            tasks: true,
+        }]
+    }
+
     /// Four events around noon on Monday 15 June, one of them over.
     fn panel() -> AgendaPanel {
         let days = When::Days(date(2020, 6, 14), date(2020, 6, 16));
@@ -328,17 +489,14 @@ mod tests {
             ..event("Review", When::Hours(at(19, 10), at(19, 11)))
         };
         let agenda = Agenda {
-            calendars: vec![Calendar {
-                id: "home".to_owned(),
-                name: "Home".to_owned(),
-            }],
+            calendars: home(),
             events: vec![
                 event("York", days),
                 event("Over", When::Hours(at(15, 9), at(15, 10))),
                 choir,
                 review,
             ],
-            window: None,
+            ..Agenda::default()
         };
         AgendaPanel::new(&agenda, at(15, 12))
     }
@@ -371,7 +529,7 @@ mod tests {
 
 
 
-          enter change   n new   d delete   esc close
+          enter change   n new event   t new task   d delete   x task
         ");
     }
 
@@ -386,8 +544,12 @@ mod tests {
     fn the_highlighted_event_stays_so_when_others_go() {
         let mut panel = panel();
         press(&mut panel, "jj");
+        let later = panel.items[1..].iter().filter_map(|item| match item {
+            Item::Event(event) => Some(event.clone()),
+            Item::Task(_) => None,
+        });
         let agenda = Agenda {
-            events: panel.events[1..].to_vec(),
+            events: later.collect(),
             ..Agenda::default()
         };
 
@@ -398,5 +560,85 @@ mod tests {
             panic!("{chosen:?}");
         };
         assert_eq!(event.title, "Review");
+    }
+
+    /// A task called `title`.
+    fn task(title: &str, due: Option<Due>) -> Task {
+        Task {
+            calendar: "home".to_owned(),
+            id: title.to_owned(),
+            etag: None,
+            title: title.to_owned(),
+            due,
+            time: None,
+            done: false,
+        }
+    }
+
+    /// A lunch, and a task of every kind, at noon on Monday 15 June.
+    fn tasks() -> AgendaPanel {
+        let day = |day| Some(Due::Day(date(2020, 6, day)));
+        let done = Task {
+            done: true,
+            ..task("Done", day(15))
+        };
+        let tonight = Task {
+            time: Some(0),
+            ..task("Tonight", Some(Due::At(at(15, 18))))
+        };
+        let agenda = Agenda {
+            calendars: home(),
+            events: vec![event("Lunch", When::Hours(at(15, 13), at(15, 14)))],
+            tasks: vec![
+                task("Whenever", None),
+                done,
+                task("Late", day(12)),
+                task("Missed", Some(Due::At(at(15, 11)))),
+                task("Today", day(15)),
+                tonight,
+                task("Later", day(16)),
+            ],
+            window: None,
+        };
+        AgendaPanel::new(&agenda, at(15, 12))
+    }
+
+    #[test]
+    fn tasks_are_listed_by_when_they_can_be_done() {
+        let screen = render(66, 20, |area, buf| (&tasks()).render(area, buf));
+
+        assert_snapshot!(screen, @"
+
+          Coming up
+
+          Overdue
+        ▌ ☐ 12 Jun       Late                                   Home
+          ☐ by 11:00     Missed                                 Home
+          Today · Monday, 15 June
+          ☐              Today                                  Home
+          13:00 – 14:00  Lunch                                  Home
+          ☐ by 18:00     Tonight  ↻                             Home
+          To do, whenever
+          ☐              Whenever                               Home
+          Done today
+          ☑              Done                                   Home
+          Tomorrow · Tuesday, 16 June
+          ☐              Later                                  Home
+
+
+          enter change   n new event   t new task   d delete   x task
+        ");
+    }
+
+    #[test]
+    fn only_tasks_are_ticked_off() {
+        let mut panel = tasks();
+
+        let missed = press(&mut panel, "jx");
+        let lunch = press(&mut panel, "jjx");
+
+        let due = Some(Due::At(at(15, 11)));
+        let expected = Chosen::Tick(Box::new(task("Missed", due)));
+        assert_eq!((missed, lunch), (Some(expected), None));
     }
 }

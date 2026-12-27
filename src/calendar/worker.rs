@@ -7,7 +7,10 @@ use std::thread;
 use anyhow::Result;
 use jiff::Timestamp;
 
-use super::{Agenda, CalendarAccount, ChangedMeanwhile, Event, Plan, Server, Window, list, server};
+use super::{
+    Agenda, CalendarAccount, ChangedMeanwhile, Event, Plan, Server, Task, Todo, Window, list,
+    server,
+};
 use crate::mail::Reach;
 
 /// Something to ask the server for.
@@ -30,6 +33,18 @@ pub enum Write {
 
     /// An event deleted.
     Delete(Box<Event>),
+
+    /// A new task in the calendar with this id.
+    CreateTask(String, Todo),
+
+    /// A task made what the plan says.
+    ChangeTask(Box<Task>, Todo),
+
+    /// A task deleted.
+    DeleteTask(Box<Task>),
+
+    /// A task marked done, or to be done again if it was done.
+    Tick(Box<Task>),
 }
 
 /// What the server said.
@@ -49,7 +64,7 @@ pub enum Answer {
 
 /// Why a write wasn't done.
 pub enum Refused {
-    /// The event is not the one it was made from any more.
+    /// The event or task is not the one it was made from any more.
     Changed,
 
     /// Something else, and how far the write got.
@@ -113,6 +128,10 @@ fn perform(server: &mut dyn Server, write: &Write) -> Result<()> {
         Write::Create(calendar, plan) => server.create(calendar, plan),
         Write::Change(event, plan) => server.change(event, plan),
         Write::Delete(event) => server.delete(event),
+        Write::CreateTask(calendar, todo) => server.create_task(calendar, todo),
+        Write::ChangeTask(task, todo) => server.change_task(task, todo),
+        Write::DeleteTask(task) => server.delete_task(task),
+        Write::Tick(task) => server.tick(task),
     }
 }
 
