@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1](https://github.com/joshka/nitidus/compare/v0.3.0...v0.3.1) - 2026-12-27
+
+### Other
+
+- List, add and tick off tasks with the calendar ([#140](https://github.com/joshka/nitidus/pull/140))
+- Show and change calendars over CalDAV ([#139](https://github.com/joshka/nitidus/pull/139))
+- Show images in HTML mail ([#138](https://github.com/joshka/nitidus/pull/138))
+- Complete recipients from contacts and look people up ([#137](https://github.com/joshka/nitidus/pull/137))
+
 ## [0.3.0](https://github.com/joshka/nitidus/compare/v0.2.1...v0.3.0) - 2026-12-26
 
 ### Added
