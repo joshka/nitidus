@@ -7,7 +7,7 @@ rust = [
   { version = "nightly", components = "rustfmt" },
 ]
 "aqua:EmbarkStudios/cargo-deny" = "0.22.3"
-"aqua:casey/just" = "1.59"
+"aqua:casey/just" = "1.60.0"
 "aqua:crate-ci/typos" = "1.53.0"
 "github:jdx/arbitre" = "3.1.0"
 "aqua:zizmorcore/zizmor" = "1.33.1"
