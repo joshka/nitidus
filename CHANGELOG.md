@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0](https://github.com/joshka/nitidus/compare/v0.3.0...v0.4.0) - 2026-12-27
+
+Once 0.4.0 has opened the local copy of your mail, 0.3.0 still runs but saves nothing locally.
+
+### Added
+
+- Complete recipients from contacts over JMAP, and look people up with `ctrl-k` ([#137](https://github.com/joshka/nitidus/pull/137))
+- Show images in HTML mail, and load those on the web only on `,` ([#138](https://github.com/joshka/nitidus/pull/138))
+- Show and change calendars over CalDAV, and what an invitation clashes with; needs a `[calendar]`
+  table in the settings ([#139](https://github.com/joshka/nitidus/pull/139))
+- List, add and tick off tasks with the calendar ([#140](https://github.com/joshka/nitidus/pull/140))
+
 ## [0.3.0](https://github.com/joshka/nitidus/compare/v0.2.1...v0.3.0) - 2026-12-26
 
 ### Added
