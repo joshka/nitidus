@@ -42,6 +42,8 @@ mod tests {
             calendars: vec![Calendar {
                 id: "home".to_owned(),
                 name: "Home".to_owned(),
+                events: true,
+                tasks: false,
             }],
             ..Agenda::default()
         };

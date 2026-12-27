@@ -8,7 +8,8 @@
 //! - [`model`] holds the mailboxes as the user sees them, over the copy [`store`] keeps on disk.
 //! - [`worker`] runs requests on threads of their own, each over a [`mail`] session, which runs
 //!   Himalaya's commands in-process and decodes their JSON.
-//! - [`calendar`] lists and changes events on a thread of its own, over a server of its own.
+//! - [`calendar`] lists and changes events and tasks on a thread of its own, over a server of its
+//!   own.
 //! - [`picture`] decodes the images in mail, and [`web`] fetches those the user asks for.
 //! - [`ui`] holds the components, each owning its state and drawing itself.
 //! - [`system`] and [`terminal`] are the edges: the editor, the opener, and the terminal itself.

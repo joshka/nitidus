@@ -69,6 +69,9 @@ pub enum Overlay {
     /// An event being filled in.
     Event(EventForm),
 
+    /// A task being filled in.
+    Task(EventForm),
+
     /// Masked addresses.
     Masked(Picker<MaskedAddress>),
 
@@ -206,6 +209,7 @@ impl App {
             Overlay::Contacts(picker) => self.on_contacts_key(picker, key),
             Overlay::Agenda(panel) => self.on_agenda_key(panel, key),
             Overlay::Event(form) => self.on_event_key(form, key),
+            Overlay::Task(form) => self.on_task_key(form, key),
             Overlay::Masked(picker) => self.on_masked_key(picker, key),
             Overlay::MaskedChoice(picker, address) => {
                 self.on_masked_choice_key(picker, address, key);

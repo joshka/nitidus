@@ -25,9 +25,24 @@ the same whichever mail account is open.
   couldn't be written goes back in its form.
 - A change to an event with guests, or to one that repeats, is asked about first.
 
+## Tasks
+
+Tasks are listed with events, as both say what a day holds. Servers often keep them in calendars of
+their own, so what a calendar may hold decides where something new can go.
+
+- Ticking one off is taken back with the same key, so it isn't asked about first. Those done today
+  stay in sight for that.
+- A repeating task is one text on the server. Ticking it off adds a change to that one time
+  (`RECURRENCE-ID`) and leaves the rule alone. Moving the start on instead, as some clients do,
+  would lose what was done when.
+- A repeating task is listed once: the last time due by today, or else the next. Doing it makes up
+  for those missed before it, so a holiday doesn't leave a row for every day.
+- All tasks are fetched, the done ones too, as servers disagree on how to ask for only the open
+  ones.
+
 ## Consequences
 
-- An event that repeats is renamed or deleted every time it repeats, and can't be moved.
+- An event or task that repeats is renamed or deleted every time it repeats, and can't be moved.
 - The last listing is in the local copy, so the calendar opens at once and can be read offline.
 - Events are listed from a month back to a year ahead.
 

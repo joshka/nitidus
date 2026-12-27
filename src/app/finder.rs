@@ -46,6 +46,9 @@ pub enum Found {
     /// An event to make, today to begin with.
     NewEvent,
 
+    /// A task to add.
+    NewTask,
+
     /// Something to do with masked addresses.
     Masked(MaskedCommand),
 }
@@ -130,6 +133,7 @@ impl App {
             Found::Copy(name, text) => self.copy(name, &text),
             Found::Calendar => self.open_agenda(),
             Found::NewEvent => self.new_event(ZonedDateTime::now().date()),
+            Found::NewTask => self.new_task(),
             Found::Masked(command) => self.masked_command(command),
         }
     }

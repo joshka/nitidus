@@ -15,8 +15,24 @@ use jiff::{ToSpan as _, ZonedDateTime};
 use super::maildir::friday;
 use crate::calendar::{CalendarAccount, Password};
 
-/// The calendars, by id and name.
-const CALENDARS: [(&str, &str); 2] = [("home", "Home"), ("work", "Work")];
+/// The calendars, by id, name and what they hold.
+const CALENDARS: [(&str, &str, &str); 3] = [
+    ("home", "Home", "VEVENT"),
+    ("work", "Work", "VEVENT"),
+    ("tasks", "Tasks", TASK),
+];
+
+/// What the calendar for tasks holds.
+const TASK: &str = "VTODO";
+
+/// The demo's tasks: their ids, titles, and days from today they are due with any other lines.
+const TASKS: [(&str, &str, Option<i64>, &str); 5] = [
+    ("passport", "Renew passport", Some(-2), ""),
+    ("plants", "Water the plants", Some(0), "RRULE:FREQ=WEEKLY"),
+    ("slides", "Slides for Grace", Some(0), ""),
+    ("gutters", "Clear the gutters", None, ""),
+    ("rent", "Pay the rent", Some(5), "RRULE:FREQ=MONTHLY"),
+];
 
 /// Where the calendars are on the server.
 const HOME: &str = "/calendars/";
@@ -124,7 +140,28 @@ const EVENTS: [Sketch; 9] = [
     },
 ];
 
-/// An event as the server keeps it.
+/// The task `id` as iCalendar text, with `more` lines.
+fn task(id: &str, title: &str, due: Option<Date>, more: &str) -> String {
+    let due = due.map(|due| due.strftime("%Y%m%d").to_string());
+    let dated = |due| format!("DTSTART;VALUE=DATE:{due}\r\nDUE;VALUE=DATE:{due}");
+    let lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//nitidus//demo//EN",
+        &format!("BEGIN:{TASK}"),
+        &format!("UID:{id}@nitidus.test"),
+        "DTSTAMP:20200101T000000Z",
+        &due.map_or_default(dated),
+        &format!("SUMMARY:{title}"),
+        more,
+        &format!("END:{TASK}"),
+        "END:VCALENDAR\r\n",
+    ];
+    let lines = lines.into_iter().filter(|line| !line.is_empty());
+    lines.collect::<Vec<_>>().join("\r\n")
+}
+
+/// An event or task as the server keeps it.
 struct Kept {
     /// Its version.
     etag: u64,
@@ -246,6 +283,10 @@ impl Shelf {
             let text = sketch.text(monday);
             shelf.put(format!("{HOME}{calendar}/{id}.ics"), text);
         }
+        for (id, title, days, more) in TASKS {
+            let due = days.map(|days| now.date() + days.days());
+            shelf.put(format!("{HOME}tasks/{id}.ics"), task(id, title, due, more));
+        }
         shelf
     }
 
@@ -337,11 +378,11 @@ fn found(path: &str) -> String {
         );
         return multistatus(&row(path, &props));
     }
-    let calendars = CALENDARS.iter().map(|(id, name)| {
+    let calendars = CALENDARS.iter().map(|(id, name, holds)| {
         let props = format!(
             "<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>\
              <D:displayname>{name}</D:displayname>\
-             <C:supported-calendar-component-set><C:comp name=\"VEVENT\"/></C:supported-calendar-component-set>"
+             <C:supported-calendar-component-set><C:comp name=\"{holds}\"/></C:supported-calendar-component-set>"
         );
         row(&format!("{HOME}{id}/"), &props)
     });

@@ -56,7 +56,7 @@ pub fn read(text: &str, window: Window) -> Vec<Event> {
 }
 
 /// When `event`, one of `parts`, happens, with the changes `parts` make to single days.
-fn timeline(
+pub fn timeline(
     parts: &[IcalComponent<'_>],
     event: &IcalComponent<'_>,
     zones: &[IcalTz],
@@ -68,7 +68,7 @@ fn timeline(
 }
 
 /// Whether `event` is what was made of the one `time` of a repeating event.
-fn replaces(event: &IcalComponent<'_>, time: &IcalRecurInstant, zones: &[IcalTz]) -> bool {
+pub fn replaces(event: &IcalComponent<'_>, time: &IcalRecurInstant, zones: &[IcalTz]) -> bool {
     if !time.over || !has(event, IcalPropKind::RecurrenceId) {
         return false;
     }
@@ -90,7 +90,6 @@ fn happening(
     if says(IcalPropKind::Status, "CANCELLED") {
         return None;
     }
-    let repeating = [IcalPropKind::RRule, IcalPropKind::RDate];
     let guests = event.props.iter();
     let guests = guests.filter(|prop| prop.name == IcalPropKind::Attendee.into());
     Some(Event {
@@ -101,14 +100,19 @@ fn happening(
         title: event_text(event, IcalPropKind::Summary).unwrap_or_else(|| "(untitled)".to_owned()),
         when: when_placed(time)?,
         place: event_text(event, IcalPropKind::Location),
-        repeats: repeating.into_iter().any(|kind| has(whole, kind)),
+        repeats: repeats(whole),
         guests: guests.count(),
         free: says(IcalPropKind::Transp, "TRANSPARENT"),
     })
 }
 
+/// Whether `event` happens more than once.
+pub fn repeats(event: &IcalComponent<'_>) -> bool {
+    has(event, IcalPropKind::RRule) || has(event, IcalPropKind::RDate)
+}
+
 /// Whether `event` has a `kind` property.
-fn has(event: &IcalComponent<'_>, kind: IcalPropKind) -> bool {
+pub fn has(event: &IcalComponent<'_>, kind: IcalPropKind) -> bool {
     event.props.iter().any(|prop| prop.name == kind.into())
 }
 
@@ -185,7 +189,7 @@ fn is_event(part: &IcalCst<'_>) -> bool {
 }
 
 /// The property lines of `event`, without those of the alarms in it.
-fn lines<'c, 'a>(event: &'c IcalCst<'a>) -> impl Iterator<Item = &'c IcalLine<'a>> {
+pub fn lines<'c, 'a>(event: &'c IcalCst<'a>) -> impl Iterator<Item = &'c IcalLine<'a>> {
     event.items.iter().filter_map(|item| match item {
         IcalItem::Prop(line) => Some(line),
         IcalItem::Component(_) | IcalItem::Opaque(_) => None,
@@ -193,12 +197,12 @@ fn lines<'c, 'a>(event: &'c IcalCst<'a>) -> impl Iterator<Item = &'c IcalLine<'a
 }
 
 /// Whether `line` is a `name` property.
-fn is(line: &IcalLine<'_>, name: &str) -> bool {
+pub fn is(line: &IcalLine<'_>, name: &str) -> bool {
     line.name.get().eq_ignore_ascii_case(name)
 }
 
 /// Takes the `names` properties off `event`.
-fn drop_lines(event: &mut IcalCst<'_>, names: &[&str]) {
+pub fn drop_lines(event: &mut IcalCst<'_>, names: &[&str]) {
     event.items.retain(|item| match item {
         IcalItem::Prop(line) => !names.iter().any(|name| is(line, name)),
         IcalItem::Component(_) | IcalItem::Opaque(_) => true,
@@ -206,7 +210,7 @@ fn drop_lines(event: &mut IcalCst<'_>, names: &[&str]) {
 }
 
 /// Puts `line` in place of the `name` property of `event`.
-fn replace(event: &mut IcalCst<'_>, name: &str, line: &str) -> Result<()> {
+pub fn replace(event: &mut IcalCst<'_>, name: &str, line: &str) -> Result<()> {
     drop_lines(event, &[name]);
     event.push_raw(line)?;
     Ok(())
@@ -220,31 +224,36 @@ fn sequence(event: &IcalCst<'_>) -> u32 {
     count.unwrap_or_default()
 }
 
-/// Says in `event` that it is at `when`, on the clock here, answering the time zone the calendar
-/// then has to describe.
+/// Says in `event` that it is at `when`, answering the time zone the calendar then has to describe.
 fn put_times(event: &mut IcalCst<'_>, when: When) -> Result<Option<IcalCst<'static>>> {
-    let (start, end) = match when {
-        When::Hours(start, end) => (start, end),
-        When::Days(first, last) => {
-            put_days(event, first, last)?;
-            return Ok(None);
-        }
-    };
+    match when {
+        When::Hours(start, end) => put_moments(event, &[("DTSTART", start), ("DTEND", end)]),
+        When::Days(first, last) => put_days(event, first, last).map(|()| None),
+    }
+}
+
+/// Adds a line of each name for its moment to `part`, on the clock here, answering the time zone
+/// the calendar then has to describe.
+pub fn put_moments(
+    part: &mut IcalCst<'_>,
+    moments: &[(&str, Timestamp)],
+) -> Result<Option<IcalCst<'static>>> {
     let here = TimeZone::system();
     let name = here.iana_name().filter(|&name| name != "UTC");
-    let described = name.and_then(|name| {
-        let zone = tzdb::vtimezone(name, start.as_second())?;
+    let described = name.zip(moments.first()).and_then(|(name, (_, moment))| {
+        let zone = tzdb::vtimezone(name, moment.as_second())?;
         Some((name, zone))
     });
     let Some((name, zone)) = described else {
-        event.push_raw(&format!("DTSTART:{}", utc(start)))?;
-        event.push_raw(&format!("DTEND:{}", utc(end)))?;
+        for (line, moment) in moments {
+            part.push_raw(&format!("{line}:{}", utc(*moment)))?;
+        }
         return Ok(None);
     };
-    for (line, moment) in [("DTSTART", start), ("DTEND", end)] {
+    for (line, moment) in moments {
         let there = moment.to_zoned_datetime(here.clone());
         let there = there.strftime("%Y%m%dT%H%M%S");
-        event.push_raw(&format!("{line};TZID={name}:{there}"))?;
+        part.push_raw(&format!("{line};TZID={name}:{there}"))?;
     }
     Ok(Some(zone))
 }
@@ -258,7 +267,7 @@ fn put_days(event: &mut IcalCst<'_>, first: Date, last: Date) -> Result<()> {
 }
 
 /// Has `calendar` describe `zone`, before its events, unless it does already.
-fn add_zone(calendar: &mut IcalCst<'static>, zone: Option<IcalCst<'static>>) {
+pub fn add_zone(calendar: &mut IcalCst<'static>, zone: Option<IcalCst<'static>>) {
     let name = |zone: &IcalCst<'_>| {
         let mut lines = lines(zone);
         let line = lines.find(|line| is(line, "TZID"));
@@ -281,17 +290,17 @@ fn add_zone(calendar: &mut IcalCst<'static>, zone: Option<IcalCst<'static>>) {
 }
 
 /// A `kind` property that says `text`.
-fn text(kind: IcalPropKind, text: &str) -> IcalProp<'static> {
+pub fn text(kind: IcalPropKind, text: &str) -> IcalProp<'static> {
     IcalProp::text(kind, Vec::new(), text.to_owned())
 }
 
 /// `moment` as iCalendar writes it.
-fn utc(moment: Timestamp) -> String {
+pub fn utc(moment: Timestamp) -> String {
     moment.strftime("%Y%m%dT%H%M%SZ").to_string()
 }
 
 /// `day` as iCalendar writes it.
-fn day(day: Date) -> String {
+pub fn day(day: Date) -> String {
     day.strftime("%Y%m%d").to_string()
 }
 

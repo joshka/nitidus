@@ -15,7 +15,7 @@ use super::finder::Found;
 use super::overlay::{ConfirmFor, Overlay};
 use super::{App, when};
 use crate::calendar::{
-    Agenda, Answer, CalendarAccount, Errand, Event, Plan, Refused, Worker, Write,
+    Agenda, Answer, Calendar, CalendarAccount, Errand, Event, Plan, Refused, Task, Worker, Write,
 };
 use crate::mail::{Invitation, Reach};
 use crate::ui::agenda::{AgendaPanel, Chosen, guests};
@@ -26,11 +26,14 @@ use crate::ui::reader::Fit;
 /// How long a listing is good for.
 const LIST_EVERY: Duration = Duration::from_secs(300);
 
+/// What is said of a write to something that repeats.
+const EVERY_TIME: &str = ", every time it repeats";
+
 /// The fields of the form that can be wrong.
-const TITLE: usize = 0;
+pub(super) const TITLE: usize = 0;
 
 /// See [`TITLE`].
-const WHEN: usize = 1;
+pub(super) const WHEN: usize = 1;
 
 /// The calendars and what is being asked about them.
 #[derive(Default)]
@@ -56,8 +59,11 @@ pub struct Planner {
     /// The change the open form or question is about, `None` for a new event.
     changing: Option<Box<Event>>,
 
+    /// The task the open form is about, `None` for a new one.
+    pub(super) changing_task: Option<Box<Task>>,
+
     /// What was just written, to highlight once it is listed.
-    wrote: Option<Plan>,
+    wrote: Option<Write>,
 }
 
 impl Planner {
@@ -108,6 +114,15 @@ impl Planner {
         } else {
             None
         }
+    }
+
+    /// The calendars that are `fit` for something.
+    pub(super) fn calendars(&self, fit: impl Fn(&Calendar) -> bool) -> Vec<Calendar> {
+        let calendars = self.agenda.calendars.iter();
+        calendars
+            .filter(|calendar| fit(calendar))
+            .cloned()
+            .collect()
     }
 
     /// How `invitation` fits in with the rest of its day, `None` when that isn't known.
@@ -190,10 +205,7 @@ impl App {
             Answer::Wrote(write) => {
                 self.planner.writing -= 1;
                 self.info(written(&write));
-                self.planner.wrote = match write {
-                    Write::Create(_, plan) | Write::Change(_, plan) => Some(plan),
-                    Write::Delete(_) => None,
-                };
+                self.planner.wrote = Some(write);
                 self.planner.send(Errand::List);
             }
             Answer::NotWritten(write, why) => {
@@ -214,10 +226,10 @@ impl App {
         }
         self.planner.agenda = agenda;
         self.show_agenda();
-        if let Some(plan) = self.planner.wrote.take()
+        if let Some(write) = self.planner.wrote.take()
             && let Some(Overlay::Agenda(panel)) = &mut self.overlay
         {
-            panel.highlight(&plan);
+            panel.highlight(&write);
         }
     }
 
@@ -249,7 +261,9 @@ impl App {
         match write {
             Write::Create(calendar, plan) => self.open_event_form(None, &plan, Some(calendar)),
             Write::Change(event, plan) => self.open_event_form(Some(event), &plan, None),
-            Write::Delete(_) => {}
+            Write::CreateTask(list, todo) => self.open_task_form(None, &todo, Some(list)),
+            Write::ChangeTask(task, todo) => self.open_task_form(Some(task), &todo, None),
+            Write::Delete(_) | Write::DeleteTask(_) | Write::Tick(_) => {}
         }
     }
 
@@ -261,6 +275,7 @@ impl App {
         vec![
             (format!("{:<34}{:>8}", "Calendar", "g c"), Found::Calendar),
             ("New event".to_owned(), Found::NewEvent),
+            ("New task".to_owned(), Found::NewTask),
         ]
     }
 
@@ -297,12 +312,24 @@ impl App {
                 let plan = event.plan();
                 self.open_event_form(Some(event), &plan, None);
             }
-            Outcome::Done(Chosen::Delete(event)) => {
-                let question = format!("Delete {}{}?", event.title, touching(&event));
-                let delete = ConfirmFor::Calendar(Write::Delete(event));
-                self.overlay = Some(Overlay::Confirm(Confirm::new(question), delete));
+            Outcome::Done(Chosen::Tick(task)) => self.write_calendar(Write::Tick(task)),
+            Outcome::Done(Chosen::NewTask) => self.new_task(),
+            Outcome::Done(Chosen::ChangeTask(task)) => {
+                let todo = task.plan();
+                self.open_task_form(Some(task), &todo, None);
+            }
+            Outcome::Done(Chosen::Delete(event)) => self.ask_to_delete(Write::Delete(event)),
+            Outcome::Done(Chosen::DeleteTask(task)) => {
+                self.ask_to_delete(Write::DeleteTask(task));
             }
         }
+    }
+
+    /// Asks before doing `write`, which deletes something.
+    fn ask_to_delete(&mut self, write: Write) {
+        let question = format!("Delete {}{}?", title(&write), reach(&write));
+        let question = Confirm::new(question);
+        self.overlay = Some(Overlay::Confirm(question, ConfirmFor::Calendar(write)));
     }
 
     /// Opens the form for a new event on `day`.
@@ -343,10 +370,10 @@ impl App {
             Some(event) => (format!("Change event{}", touching(event)), Vec::new()),
             None => (
                 "New event".to_owned(),
-                self.planner.agenda.calendars.clone(),
+                self.planner.calendars(|calendar| calendar.events),
             ),
         };
-        let form = EventForm::new(title, filled, calendars);
+        let form = EventForm::event(title, filled, calendars);
         self.overlay = Some(Overlay::Event(form));
     }
 
@@ -397,12 +424,9 @@ impl App {
         Ok(differs.then(|| Write::Change(event.clone(), plan)))
     }
 
-    /// Does `write`, asking first when it reaches further than the one event shown.
-    fn write_or_ask(&mut self, write: Write) {
-        let reach = match &write {
-            Write::Change(event, _) => touching(event),
-            Write::Create(..) | Write::Delete(_) => String::new(),
-        };
+    /// Does `write`, asking first when it reaches further than the one event or task shown.
+    pub(super) fn write_or_ask(&mut self, write: Write) {
+        let reach = reach(&write);
         if reach.is_empty() {
             self.write_calendar(write);
             return;
@@ -419,13 +443,18 @@ impl App {
     }
 }
 
+/// What else `write` touches besides the one time shown, to say after its name; blank for nothing.
+fn reach(write: &Write) -> String {
+    match write {
+        Write::Change(event, _) | Write::Delete(event) => touching(event),
+        Write::ChangeTask(task, _) | Write::DeleteTask(task) => series(task).to_owned(),
+        Write::Create(..) | Write::CreateTask(..) | Write::Tick(_) => String::new(),
+    }
+}
+
 /// Whom and what else a write to `event` touches, to say after its name; blank when nothing.
 fn touching(event: &Event) -> String {
-    let every = if event.repeats {
-        ", every time it repeats"
-    } else {
-        ""
-    };
+    let every = if event.repeats { EVERY_TIME } else { "" };
     let told = match event.guests {
         0 => String::new(),
         count => format!(" ({} may be told)", guests(count)),
@@ -433,25 +462,37 @@ fn touching(event: &Event) -> String {
     format!("{every}{told}")
 }
 
-/// What the event of `write` is called.
+/// What else a write to `task` touches, to say after its name; blank when nothing.
+pub(super) fn series(task: &Task) -> &'static str {
+    task.time.map_or("", |_| EVERY_TIME)
+}
+
+/// What the event or task of `write` is called.
 fn title(write: &Write) -> &str {
     match write {
         Write::Create(_, plan) => &plan.title,
         Write::Change(event, _) | Write::Delete(event) => &event.title,
+        Write::CreateTask(_, todo) => &todo.title,
+        Write::ChangeTask(task, _) | Write::DeleteTask(task) | Write::Tick(task) => &task.title,
     }
 }
 
 /// What `write` did.
 fn written(write: &Write) -> String {
+    let title = title(write);
     match write {
-        Write::Create(_, plan) => format!("Added {}, {}", plan.title, dates::span(plan.when)),
+        Write::Create(_, plan) => format!("Added {title}, {}", dates::span(plan.when)),
         Write::Change(_, plan) => format!("Changed {}, {}", plan.title, dates::span(plan.when)),
-        Write::Delete(event) => format!("Deleted {}", event.title),
+        Write::CreateTask(..) => format!("Added {title}"),
+        Write::ChangeTask(_, todo) => format!("Changed {}", todo.title),
+        Write::Delete(_) | Write::DeleteTask(_) => format!("Deleted {title}"),
+        Write::Tick(task) if task.done => format!("{title} is to be done again"),
+        Write::Tick(_) => format!("Done: {title}"),
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use ratatui::crossterm::event::KeyCode;
     use tempfile::TempDir;
 
@@ -460,7 +501,7 @@ mod tests {
     use crate::demo;
 
     /// The app with the demo's calendars listed.
-    fn planning() -> (TempDir, App) {
+    pub(in crate::app) fn planning() -> (TempDir, App) {
         let (dir, mut app) = app();
         app.settings.calendar = Some(demo::calendars().expect("the calendars"));
         app.take_up_calendars();
@@ -469,7 +510,7 @@ mod tests {
     }
 
     /// Takes in answers until the calendar server has nothing left to do, or ten seconds pass.
-    fn wait(app: &mut App) {
+    pub(in crate::app) fn wait(app: &mut App) {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             app.keep_calendars();
@@ -481,14 +522,14 @@ mod tests {
     }
 
     /// Presses the keys that aren't characters.
-    fn tap(app: &mut App, keys: &[KeyCode]) {
+    pub(in crate::app) fn tap(app: &mut App, keys: &[KeyCode]) {
         for &key in keys {
             app.on_key(KeyEvent::from(key));
         }
     }
 
     /// Replaces what the form's field holds.
-    fn fill(app: &mut App, text: &str) {
+    pub(in crate::app) fn fill(app: &mut App, text: &str) {
         let mut erase = KeyEvent::from(KeyCode::Char('u'));
         erase.modifiers = ratatui::crossterm::event::KeyModifiers::CONTROL;
         app.on_key(erase);
@@ -602,6 +643,29 @@ mod tests {
             ],
         };
         assert_eq!(fit, Some(expected));
+    }
+
+    #[test]
+    fn a_task_is_ticked_off_and_can_be_taken_back() {
+        let (_dir, mut app) = planning();
+        press(&mut app, "gcx");
+        wait(&mut app);
+        let ticked = screen(&mut app);
+
+        let done = app.planner.agenda.tasks.iter().find(|task| task.done);
+        app.write_calendar(Write::Tick(Box::new(done.expect("a task done").clone())));
+        wait(&mut app);
+
+        assert!(ticked.contains("Done: Renew passport"), "{ticked}");
+        assert!(
+            ticked.contains("▌ ☐              Water the plants"),
+            "{ticked}"
+        );
+        let screen = screen(&mut app);
+        assert!(
+            screen.contains("Overdue") && !screen.contains("☑"),
+            "{screen}"
+        );
     }
 
     #[test]

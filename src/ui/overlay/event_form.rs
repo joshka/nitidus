@@ -1,5 +1,5 @@
-//! The form for a new event or a change to one: a line for each of its title, time and place, and
-//! the calendar a new one goes in.
+//! The form for a new event or task, or a change to one: a line for each of its title, time and
+//! place, and the calendar a new one goes in. Tasks have no place.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::prelude::*;
@@ -17,17 +17,38 @@ const SIZE: (u16, u16) = (68, 11);
 /// The columns before a field.
 const LABEL: u16 = 10;
 
-/// The name of each field.
-const LABELS: [&str; 4] = ["Title", "When", "Where", "Calendar"];
+/// How many fields there can be.
+const FIELDS: usize = 4;
 
 /// The field of the calendar, chosen rather than typed.
 const CALENDAR: usize = 3;
 
-/// The times that can be typed, by example.
-const HINT: &str = "fri 12:00-13:00   tomorrow   2027-01-15 9:30   mon to wed";
+/// What a form asks about.
+struct Sheet {
+    /// The name of each field, `None` for one it does without.
+    labels: [Option<&'static str>; FIELDS],
+
+    /// The times that can be typed, by example.
+    hint: &'static str,
+}
+
+/// The form for events.
+const EVENT: Sheet = Sheet {
+    labels: [Some("Title"), Some("When"), Some("Where"), Some("Calendar")],
+    hint: "fri 12:00-13:00   tomorrow   2027-01-15 9:30   mon to wed",
+};
+
+/// The form for tasks.
+const TASK: Sheet = Sheet {
+    labels: [Some("Title"), Some("Due"), None, Some("List")],
+    hint: "fri   tomorrow 17:00   2027-01-15   or blank for whenever",
+};
 
 /// The form.
 pub struct EventForm {
+    /// What it asks about.
+    sheet: Sheet,
+
     /// The panel's title.
     title: String,
 
@@ -65,12 +86,23 @@ pub struct Filled {
 
 impl EventForm {
     /// A form titled `title` that starts from `filled`, for an event in one of `calendars`.
-    pub fn new(title: impl Into<String>, filled: Filled, calendars: Vec<Calendar>) -> Self {
+    pub fn event(title: impl Into<String>, filled: Filled, calendars: Vec<Calendar>) -> Self {
+        Self::new(EVENT, title.into(), filled, calendars)
+    }
+
+    /// The same for a task.
+    pub fn task(title: impl Into<String>, filled: Filled, calendars: Vec<Calendar>) -> Self {
+        Self::new(TASK, title.into(), filled, calendars)
+    }
+
+    /// The form that asks for what is on `sheet`.
+    fn new(sheet: Sheet, title: String, filled: Filled, calendars: Vec<Calendar>) -> Self {
         let wanted = filled.calendar;
         let mut ids = calendars.iter().map(|calendar| Some(&calendar.id));
         let calendar = ids.position(|id| id == wanted.as_ref());
         Self {
-            title: title.into(),
+            sheet,
+            title,
             typed: [filled.title, filled.when, filled.place],
             calendar: calendar.unwrap_or_default(),
             calendars,
@@ -101,8 +133,8 @@ impl EventForm {
         match Edit::of(key) {
             Some(Edit::Cancel) => return Outcome::Cancelled,
             Some(Edit::Submit) => return Outcome::Done(self.filled()),
-            Some(Edit::Next) => self.field = (self.field + 1) % self.fields(),
-            Some(Edit::Previous) => self.field = (self.field + self.fields() - 1) % self.fields(),
+            Some(Edit::Next) => self.step(1),
+            Some(Edit::Previous) => self.step(self.fields().len() - 1),
             Some(edit) => {
                 if let Some(text) = self.typed.get_mut(self.field) {
                     edit.apply(text);
@@ -114,9 +146,20 @@ impl EventForm {
         Outcome::Open
     }
 
-    /// How many fields there are.
-    fn fields(&self) -> usize {
-        LABELS.len() - usize::from(self.calendars.is_empty())
+    /// Goes on by `count` fields, from the last to the first again.
+    fn step(&mut self, count: usize) {
+        let fields = self.fields();
+        let at = fields.iter().position(|&(field, _)| field == self.field);
+        self.field = fields[(at.unwrap_or_default() + count) % fields.len()].0;
+    }
+
+    /// The fields shown and their names.
+    fn fields(&self) -> Vec<(usize, &'static str)> {
+        let labels = self.sheet.labels.into_iter().enumerate();
+        labels
+            .filter_map(|(field, label)| Some((field, label?)))
+            .filter(|&(field, _)| field != CALENDAR || !self.calendars.is_empty())
+            .collect()
     }
 
     /// What is filled in now.
@@ -141,10 +184,10 @@ impl EventForm {
         format!("‹ {name} ›")
     }
 
-    /// Draws the field at `index` in `row`.
-    fn render_field(&self, index: usize, row: Rect, buf: &mut Buffer) {
+    /// Draws the field at `index`, called `label`, in `row`.
+    fn render_field(&self, (index, label): (usize, &'static str), row: Rect, buf: &mut Buffer) {
         let t = theme();
-        Line::styled(LABELS[index], Style::new().fg(t.dim)).render(row, buf);
+        Line::styled(label, Style::new().fg(t.dim)).render(row, buf);
         let field = Rect {
             x: row.x + LABEL.min(row.width),
             width: row.width.saturating_sub(LABEL),
@@ -168,12 +211,12 @@ impl Widget for &EventForm {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let t = theme();
         let inner = draw_panel(panel_area(area, SIZE.0, SIZE.1), &self.title, buf);
-        for (offset, index) in (0..).zip(0..self.fields()) {
-            self.render_field(index, line(inner, offset), buf);
+        for (offset, field) in (0..).zip(self.fields()) {
+            self.render_field(field, line(inner, offset), buf);
         }
         let said = match &self.trouble {
             Some(trouble) => Line::styled(format!("✗ {trouble}"), Style::new().fg(t.error)),
-            None => Line::styled(HINT, Style::new().fg(t.dim)),
+            None => Line::styled(self.sheet.hint, Style::new().fg(t.dim)),
         };
         said.render(line(inner, 5), buf);
         let keys = "enter save   tab next   esc cancel";
@@ -193,6 +236,8 @@ mod tests {
         let calendar = |id: &str, name: &str| Calendar {
             id: id.to_owned(),
             name: name.to_owned(),
+            events: true,
+            tasks: false,
         };
         let filled = Filled {
             title: "Lunch".to_owned(),
@@ -201,7 +246,7 @@ mod tests {
             calendar: Some("w".to_owned()),
         };
         let calendars = vec![calendar("h", "Home"), calendar("w", "Work")];
-        EventForm::new("New event", filled, calendars)
+        EventForm::event("New event", filled, calendars)
     }
 
     /// What `keys` fill in.
@@ -255,5 +300,28 @@ mod tests {
 
         enter save   tab next   esc cancel
         ");
+    }
+
+    #[test]
+    fn a_task_is_asked_for_no_place() {
+        let mut form = EventForm {
+            sheet: TASK,
+            ..form()
+        };
+
+        press(&mut form, &[KeyCode::Tab, KeyCode::Tab]);
+
+        let screen = render(72, 12, |area, buf| (&form).render(area, buf));
+        assert_snapshot!(screen, @"
+        New event
+
+        Title      Lunch
+        Due        fri 12:00
+        List       ‹ Work ›▏
+
+
+        fri   tomorrow 17:00   2027-01-15   or blank for whenever
+        ");
+        assert_eq!(form.field, CALENDAR);
     }
 }

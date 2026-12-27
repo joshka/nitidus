@@ -1,18 +1,27 @@
 //! The calendars over `CalDAV`, spoken in-process through io-webdav.
 
+use std::collections::BTreeSet;
+
 use anyhow::{Context, Result, anyhow, bail};
 use io_http::rfc7617::basic::HttpAuthBasic;
 use io_webdav::client::{WebdavClientStd, WebdavClientStdConnectOptions, WebdavClientStdError};
+use io_webdav::rfc4791::item::CaldavItemEntry;
 use io_webdav::rfc4918::WebdavAuth;
 use io_webdav::rfc4918::follow_redirects::WebdavFollowRedirectsError;
 use io_webdav::rfc4918::send::WebdavSendError;
-use jiff::Timestamp;
+use jiff::{Timestamp, ZonedDateTime};
 use url::Url;
 
-use super::{Calendar, CalendarAccount, ChangedMeanwhile, Event, Plan, Server, Window, object};
+use super::{
+    Calendar, CalendarAccount, ChangedMeanwhile, Event, Plan, Server, Task, Todo, Window, object,
+    todo,
+};
 
 /// What a calendar says it holds when it holds events.
 const EVENTS: &str = "VEVENT";
+
+/// See [`EVENTS`].
+const TASKS: &str = "VTODO";
 
 /// The answers to a write whose event is not the one it was made from: gone, or another version.
 const CHANGED: [u16; 3] = [404, 410, 412];
@@ -48,32 +57,76 @@ impl Webdav {
         self.client = Some(client);
         Ok(answer)
     }
+
+    /// What `filter` finds in the calendar with this id.
+    fn items(&mut self, calendar: &str, filter: &str) -> Result<BTreeSet<CaldavItemEntry>> {
+        let listed = self.ask(|client| client.list_items(calendar, filter))?;
+        if listed.truncated {
+            bail!("the server listed only some of what is in a calendar");
+        }
+        Ok(listed.items)
+    }
+
+    /// Adds to `calendar` what `make` writes under a new name at a moment.
+    fn add(
+        &mut self,
+        calendar: &str,
+        make: impl FnOnce(&str, Timestamp) -> Result<String>,
+    ) -> Result<()> {
+        let now = Timestamp::now();
+        let uid = object::new_uid(now);
+        let text = make(&uid, now)?.into_bytes();
+        let id = format!("{uid}.ics");
+        self.ask(|client| client.create_item(calendar, &id, text))?;
+        Ok(())
+    }
+
+    /// Deletes what is at `id` in `calendar`, if it is still at `version`.
+    fn remove(&mut self, calendar: &str, id: &str, version: &str) -> Result<()> {
+        self.ask(|client| client.delete_item(calendar, id, Some(version)))
+    }
+
+    /// Makes what is at `id` in `calendar` what `edit` makes of it, if it is still at `version`.
+    fn rewrite(
+        &mut self,
+        calendar: &str,
+        id: &str,
+        version: &str,
+        edit: impl FnOnce(&str) -> Result<String>,
+    ) -> Result<()> {
+        let held = self.ask(|client| client.read_item(calendar, id))?;
+        if held.etag.as_deref() != Some(version) {
+            return Err(ChangedMeanwhile.into());
+        }
+        let text = String::from_utf8(held.data).context("the event isn't text")?;
+        let changed = edit(&text)?.into_bytes();
+        self.ask(|client| client.update_item(calendar, id, changed, Some(version)))?;
+        Ok(())
+    }
 }
 
 impl Server for Webdav {
     fn calendars(&mut self) -> Result<Vec<Calendar>> {
         let listed = self.ask(WebdavClientStd::list_calendars)?;
-        let holding_events = listed.into_iter().filter(|calendar| {
-            calendar.components.is_empty() || calendar.components.contains(EVENTS)
+        let calendars = listed.into_iter().map(|calendar| {
+            let holds = |kind| calendar.components.is_empty() || calendar.components.contains(kind);
+            Calendar {
+                events: holds(EVENTS),
+                tasks: holds(TASKS),
+                name: calendar.display_name.unwrap_or_else(|| calendar.id.clone()),
+                id: calendar.id,
+            }
         });
-        let calendars = holding_events.map(|calendar| Calendar {
-            name: calendar.display_name.unwrap_or_else(|| calendar.id.clone()),
-            id: calendar.id,
-        });
+        let calendars = calendars.filter(|calendar| calendar.events || calendar.tasks);
         Ok(calendars.collect())
     }
 
     fn events(&mut self, calendar: &str, window: Window) -> Result<Vec<Event>> {
-        let filter = overlapping(window);
-        let listed = self.ask(|client| client.list_items(calendar, &filter))?;
-        if listed.truncated {
-            bail!("the server listed only some of the events");
-        }
-        let items = listed.items.iter();
-        let events = items.flat_map(|item| {
+        let items = self.items(calendar, &overlapping(window))?;
+        let events = items.into_iter().flat_map(|item| {
             let text = String::from_utf8_lossy(&item.data);
             let events = object::read(&text, window).into_iter();
-            events.map(|event| Event {
+            events.map(move |event| Event {
                 calendar: calendar.to_owned(),
                 id: item.id.clone(),
                 etag: item.etag.clone(),
@@ -83,39 +136,72 @@ impl Server for Webdav {
         Ok(events.collect())
     }
 
+    fn tasks(&mut self, calendar: &str, window: Window) -> Result<Vec<Task>> {
+        // Which are done is left to nitidus, as servers disagree on finding what isn't said.
+        let filter = format!("<C:comp-filter name=\"{TASKS}\"/>");
+        let items = self.items(calendar, &filter)?;
+        let now = ZonedDateTime::now();
+        let tasks = items.into_iter().flat_map(|item| {
+            let text = String::from_utf8_lossy(&item.data);
+            let tasks = todo::read(&text, window, &now).into_iter();
+            tasks.map(move |task| Task {
+                calendar: calendar.to_owned(),
+                id: item.id.clone(),
+                etag: item.etag.clone(),
+                ..task
+            })
+        });
+        Ok(tasks.collect())
+    }
+
     fn create(&mut self, calendar: &str, plan: &Plan) -> Result<()> {
-        let now = Timestamp::now();
-        let uid = object::new_uid(now);
-        let text = object::write(plan, &uid, now)?;
-        let id = format!("{uid}.ics");
-        self.ask(|client| client.create_item(calendar, &id, text.into_bytes()))?;
-        Ok(())
+        self.add(calendar, |uid, now| object::write(plan, uid, now))
     }
 
     fn change(&mut self, event: &Event, plan: &Plan) -> Result<()> {
-        let version = version(event)?;
-        let held = self.ask(|client| client.read_item(&event.calendar, &event.id))?;
-        if held.etag.as_deref() != Some(version) {
-            return Err(ChangedMeanwhile.into());
-        }
-        let text = String::from_utf8(held.data).context("the event isn't text")?;
-        let changed = object::change(&text, &event.plan(), plan, Timestamp::now())?;
-        self.ask(|client| {
-            let changed = changed.into_bytes();
-            client.update_item(&event.calendar, &event.id, changed, Some(version))
-        })?;
-        Ok(())
+        self.rewrite(
+            &event.calendar,
+            &event.id,
+            version(event.etag.as_ref())?,
+            |held| object::change(held, &event.plan(), plan, Timestamp::now()),
+        )
     }
 
     fn delete(&mut self, event: &Event) -> Result<()> {
-        let version = version(event)?;
-        self.ask(|client| client.delete_item(&event.calendar, &event.id, Some(version)))
+        self.remove(&event.calendar, &event.id, version(event.etag.as_ref())?)
+    }
+
+    fn create_task(&mut self, calendar: &str, todo: &Todo) -> Result<()> {
+        self.add(calendar, |uid, now| todo::write(todo, uid, now))
+    }
+
+    fn change_task(&mut self, task: &Task, todo: &Todo) -> Result<()> {
+        self.rewrite(
+            &task.calendar,
+            &task.id,
+            version(task.etag.as_ref())?,
+            |held| todo::change(held, task, todo, Timestamp::now()),
+        )
+    }
+
+    fn delete_task(&mut self, task: &Task) -> Result<()> {
+        self.remove(&task.calendar, &task.id, version(task.etag.as_ref())?)
+    }
+
+    fn tick(&mut self, task: &Task) -> Result<()> {
+        self.rewrite(
+            &task.calendar,
+            &task.id,
+            version(task.etag.as_ref())?,
+            |held| todo::tick(held, task, Timestamp::now()),
+        )
     }
 }
 
-/// The version of `event` a write names. Without one, a change made elsewhere could be lost.
-pub fn version(event: &Event) -> Result<&str> {
-    let version = event.etag.as_deref();
+/// The version a write names, from the one listed. Without one, a change made elsewhere could be
+/// lost.
+fn version(listed: Option<&String>) -> Result<&str> {
+    let version = listed.map(String::as_str);
     version.context("the server gives events no versions, so changing one isn't safe")
 }
 
