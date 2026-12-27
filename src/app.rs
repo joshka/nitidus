@@ -7,6 +7,7 @@
 
 mod action;
 mod arrivals;
+mod calendar;
 mod compose;
 mod connection;
 mod contacts;
@@ -55,6 +56,7 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, Ke
 use ratatui_image::picker::Picker;
 
 use self::arrivals::Attention;
+use self::calendar::Planner;
 use self::compose::Drafting;
 use self::connection::Connection;
 use self::everywhere::{Marking, Scan};
@@ -211,6 +213,9 @@ pub struct App {
     /// The address book, as last read.
     contacts: Vec<Contact>,
 
+    /// The calendars.
+    planner: Planner,
+
     /// Whether the account has masked addresses.
     masks: Masks,
 
@@ -328,6 +333,7 @@ impl App {
             attention: Attention::Here,
             watch: Watch::new(&settings.path),
             contacts,
+            planner: Planner::default(),
             masks: Masks::Missing,
             quit: false,
             settings,
@@ -345,6 +351,7 @@ impl App {
         if !kept.is_empty() {
             self.show_mailboxes(kept);
         }
+        self.take_up_calendars();
         self.take_on_left_over();
         self.reopen_left_draft();
         self.request("Loading mailboxes", Request::Mailboxes);
@@ -376,15 +383,18 @@ impl App {
         let deadline = Instant::now() + QUIT_TIMEOUT;
         while self.writing() && Instant::now() < deadline {
             self.take_responses();
+            self.keep_calendars();
             std::thread::sleep(Duration::from_millis(10));
         }
     }
 
-    /// Whether a change to mail is still on its way to the backend.
+    /// Whether a change is still on its way to a server.
     fn writing(&self) -> bool {
-        self.pending
+        let mail = self
+            .pending
             .iter()
-            .any(|pending| pending.lane == Lane::Write)
+            .any(|pending| pending.lane == Lane::Write);
+        mail || self.planner.is_writing()
     }
 
     /// What the user is waiting for, newest first; background work goes unmentioned.
@@ -471,6 +481,7 @@ impl App {
         self.fetch_pictures_when_due();
         self.check_when_due();
         self.stock_when_idle();
+        self.keep_calendars();
         self.reload_when_changed();
         self.show_woken();
         self.boxes

@@ -26,5 +26,8 @@
   and open links or attachments only on an explicit key. The same goes for anything that asks a
   server the message names, such as its images on the web
   ([decision 7](../decisions/0007-images-in-mail.md)).
+- Name the version (`ETag`) an event was listed with in every change to it, and give up when the
+  server holds another. Ask before a write that guests may be told about
+  ([decision 8](../decisions/0008-calendars.md)).
 - Keep the demo honest: `nitidus demo` uses the same code paths as a real account, with fake Maildir
   (or pimdir) data and a local SMTP sink, so recordings and tests show real behavior.

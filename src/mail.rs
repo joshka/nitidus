@@ -41,7 +41,7 @@ pub use envelope::{
 };
 pub use html::{Look, Run, Showing, lines as html_lines};
 pub use image::{Image, Source};
-pub use invitation::{Answer, Invitation, Purpose, Rsvp, When};
+pub use invitation::{Answer, Invitation, Purpose, Rsvp, When, event_text, when_placed};
 pub use mailbox::{Mailbox, Role};
 pub use message::{Headers, Message};
 pub use outage::Reach;

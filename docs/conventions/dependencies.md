@@ -1,7 +1,7 @@
 # Dependency conventions
 
 - Depend on `himalaya` for mail and on io-* crates only where Himalaya's commands can't do the job
-  (the demo's pimdir seeding).
+  (the demo's pimdir seeding, and calendars, [decision 8](../decisions/0008-calendars.md)).
 - Prefer a maintained crate to writing our own, unless what we need is small or nothing fits.
 - Require the lowest version the code honestly works with, without a patch version unless the code
   needs something a specific patch release added. Compatible updates go in `Cargo.lock`, not the

@@ -1642,6 +1642,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "io-webdav"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d22a84654879a8d8f7dea688fd08a42bb85251f88d2f0f44089981e7869e30a"
+dependencies = [
+ "anyhow",
+ "io-http",
+ "log",
+ "memchr",
+ "pimalaya-stream",
+ "serde",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2061,8 +2077,10 @@ dependencies = [
  "image",
  "indoc",
  "insta",
+ "io-http",
  "io-jmap",
  "io-pimdir",
+ "io-webdav",
  "itertools 0.16.0",
  "jiff",
  "pimalaya-cli",
@@ -2077,6 +2095,7 @@ dependencies = [
  "tempfile",
  "toml",
  "ureq",
+ "url",
 ]
 
 [[package]]

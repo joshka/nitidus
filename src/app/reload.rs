@@ -38,20 +38,26 @@ impl App {
             self.sidebar_place = self.settings.list.sidebar;
         }
         if self.settings.views != old.views {
-            let views = self.settings.views.as_ref();
-            let views = views.map_or_else(View::standard, |views| View::all(views));
-            let was_open = self.sidebar.view().is_some();
-            self.sidebar.set_views(views);
-            if was_open {
-                self.open_mailbox();
-            }
+            self.take_up_views();
         }
         if self.settings.read.images != old.read.images {
             self.set_up_pictures();
         }
         self.take_up_accounts();
+        self.take_up_calendars();
         self.show_list();
         Ok(())
+    }
+
+    /// Shows the views the settings hold now, opening the one shown again.
+    fn take_up_views(&mut self) {
+        let views = self.settings.views.as_ref();
+        let views = views.map_or_else(View::standard, |views| View::all(views));
+        let was_open = self.sidebar.view().is_some();
+        self.sidebar.set_views(views);
+        if was_open {
+            self.open_mailbox();
+        }
     }
 
     /// Goes by the accounts the settings hold now. The open one is connected to again only when it

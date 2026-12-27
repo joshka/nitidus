@@ -24,6 +24,9 @@ pub enum Target {
 
     /// The view at this index.
     View(usize),
+
+    /// What is coming up.
+    Calendar,
 }
 
 /// The keys of mailboxes with a role; others are numbered.
@@ -48,6 +51,9 @@ impl App {
             ('g', "top".to_owned(), Target::Top),
             ('e', "end".to_owned(), Target::Bottom),
         ];
+        if self.has_calendars() {
+            targets.push(('c', "calendar".to_owned(), Target::Calendar));
+        }
         let mut number = '1'..='9';
         for mailbox in self.sidebar.mailboxes() {
             let role = ROLE_KEYS.iter().find(|&&(role, _)| {
@@ -98,6 +104,7 @@ impl App {
         match target {
             Target::Top => self.move_focused(Movement::Top),
             Target::Bottom => self.move_focused(Movement::Bottom),
+            Target::Calendar => self.open_agenda(),
             Target::Mailbox(id) => {
                 self.sidebar.select_named(&id);
                 self.set_focus(Focus::List);
