@@ -278,7 +278,7 @@ fn calendar(event: &Event, to: (&str, &str), now: &ZonedDateTime) -> String {
 }
 
 /// The Friday to come, or today when it is one.
-fn friday(now: &ZonedDateTime) -> Date {
+pub fn friday(now: &ZonedDateTime) -> Date {
     let days = i64::from(now.weekday().until(Weekday::Friday));
     now.date() + days.days()
 }

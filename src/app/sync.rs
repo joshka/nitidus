@@ -64,6 +64,7 @@ impl App {
         self.list_all(self.mailbox());
         self.search_backend();
         self.count_mailboxes();
+        self.list_calendars();
     }
 
     /// Lists the whole of `mailbox` in the background, unless that is under way.

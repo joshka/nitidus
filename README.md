@@ -78,6 +78,9 @@ nitidus demo             # a fake Maildir account, no login needed
   address book too, by name, nickname or organization. `ctrl-k` looks someone up, to write to them,
   find their mail or copy their number. The address book is kept for reading offline, and nitidus
   never changes it.
+- Calendar, over CalDAV (tried with Fastmail and Radicale): `g c` shows what is coming up across all
+  your calendars, and makes, changes and deletes events. An invitation shows what it clashes with
+  and what else is on that day. An event someone changed meanwhile is never overwritten.
 - Masked addresses, where the account has them (Fastmail): make one for a site, see what each gets,
   and stop the mail of one that gets junk. They are in the `ctrl-k` box.
 - One box (`ctrl-k` or `:`) for any command, mailbox, view, person to write to or hear from, or
@@ -91,6 +94,7 @@ nitidus demo             # a fake Maildir account, no login needed
 | --------------------------------- | ----------------------------------------------------------------------- |
 | `j` `k` `home` `G`, `tab` `h` `l` | move, switch pane                                                       |
 | `g` then a key                    | go to a mailbox or view; `gg` is the top                                |
+| `g` `c`                           | the calendar: `n` new, `enter` change, `d` delete                       |
 | `ctrl-k` or `:`                   | find any command, mailbox, person or message by typing                  |
 | `enter`, `esc`                    | open, back / clear marks / clear search                                 |
 | `s` `f`, `I` `N`                  | toggle read / flag, mark read / unread                                  |
@@ -204,6 +208,11 @@ new-mail = true           # only while another window is in front
 [senders]                 # more addresses to send from, by account
 fastmail = ["you@example.org", "The Shop <shop@example.org>"]
 
+[calendar]                # shown whichever account is open
+server = "https://caldav.fastmail.com/dav/"
+username = "you@example.com"
+password.command = "pass show fastmail-calendar"  # an app password that may read calendars
+
 [keys]                    # any command, by its name in the `:` list with dashes for spaces
 archive = "e"
 quit = ["ctrl-q", "q"]
@@ -225,7 +234,8 @@ not sent yet.
 
 `nitidus demo` writes two fake Maildir accounts to a temporary directory and starts an SMTP server
 on localhost that accepts everything. Mail sent to the demo address (`rae@nitidus.test`) comes back
-to its inbox, so the whole send path runs with no real server.
+to its inbox, so the whole send path runs with no real server. Its calendars are on a CalDAV server
+of its own.
 
 ## Screenshots
 

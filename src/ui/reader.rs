@@ -18,6 +18,7 @@ use ratatui::widgets::{Paragraph, Widget, Wrap};
 use self::body::{body_lines, reflow};
 pub use self::conversation::Turn;
 pub use self::drawer::Drawer;
+pub use self::event::Fit;
 use self::find::Find;
 pub use self::pictures::Pictures;
 use self::pictures::Spot;
@@ -49,6 +50,9 @@ pub struct Reader {
 
     /// The event it is about.
     invitation: Option<Invitation>,
+
+    /// How that event fits in with the calendars, `None` when that isn't known.
+    pub fit: Option<Fit>,
 
     /// The message's HTML laid out, and the width it was laid out for.
     page: Option<(u16, Vec<Vec<Run>>)>,
@@ -143,6 +147,11 @@ impl Reader {
     /// The message shown.
     pub fn message(&self) -> Option<&Message> {
         self.message.as_ref()
+    }
+
+    /// The event the message is about.
+    pub fn invitation(&self) -> Option<&Invitation> {
+        self.invitation.as_ref()
     }
 
     /// Clears the reader, ready for the next message.
@@ -333,6 +342,8 @@ impl Reader {
         };
         let event = self.invitation.as_ref();
         card.fields.extend(event.map_or_default(event::fields));
+        card.fields
+            .extend(self.fit.as_ref().map_or_default(Fit::fields));
         if self.conversation > 1 {
             let label = if self.turns.is_empty() {
                 format!("All {}", self.conversation)

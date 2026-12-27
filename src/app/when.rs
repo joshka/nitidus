@@ -7,6 +7,7 @@ use ratatui::crossterm::event::KeyEvent;
 
 use super::App;
 use super::overlay::{Overlay, PromptFor};
+use crate::mail::When;
 use crate::ui::dates;
 use crate::ui::overlay::{Outcome, Picker, Prompt};
 
@@ -118,6 +119,65 @@ fn parse(text: &str, now: &ZonedDateTime) -> Choice {
         _ => None,
     };
     when.filter(|when| *when > now.timestamp())
+}
+
+/// How long an event lasts when only its start is typed.
+const AN_HOUR: SignedDuration = SignedDuration::from_hours(1);
+
+/// The time of an event that `text` names, `None` when it names none: a day or days (`fri`, `mon to
+/// wed`), hours of one (`fri 12:00-13:00`), or from one time to another on a later day. Unlike
+/// [`parse`], it may be over.
+pub(super) fn span(text: &str, now: &ZonedDateTime) -> Option<When> {
+    let text = text.trim().to_lowercase();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let (first, rest) = words.split_first()?;
+    let when = placed(rest, day(first, now.date())?)?;
+    let forward = match when {
+        When::Hours(start, end) => start < end,
+        When::Days(first, last) => first <= last,
+    };
+    forward.then_some(when)
+}
+
+/// The time that `words` name after the day `first`.
+fn placed(words: &[&str], first: Date) -> Option<When> {
+    let moment = |on, hour| at(on, time(hour)?);
+    let when = match *words {
+        [] => When::Days(first, first),
+        ["to", last] => When::Days(first, day(last, first)?),
+        [from, "to", last, until] => {
+            let end = moment(day(last, first)?, until)?;
+            When::Hours(moment(first, from)?, end)
+        }
+        [hours] => {
+            let (from, until) = hours.split_once('-').unwrap_or((hours, ""));
+            let start = moment(first, from)?;
+            let end = match until {
+                "" => start.checked_add(AN_HOUR).ok()?,
+                _ => moment(first, until)?,
+            };
+            When::Hours(start, end)
+        }
+        _ => return None,
+    };
+    Some(when)
+}
+
+/// `when` as [`span`] reads it.
+pub(super) fn written(when: When) -> String {
+    match when {
+        When::Days(first, last) if first == last => first.to_string(),
+        When::Days(first, last) => format!("{first} to {last}"),
+        When::Hours(start, end) => {
+            let (start, end) = (dates::local(start), dates::local(end));
+            let begins = start.strftime("%Y-%m-%d %H:%M");
+            if start.date() == end.date() {
+                format!("{begins}-{}", end.strftime("%H:%M"))
+            } else {
+                format!("{begins} to {}", end.strftime("%Y-%m-%d %H:%M"))
+            }
+        }
+    }
 }
 
 /// A wait: minutes and hours from now, or the morning some days or weeks on.
@@ -246,6 +306,29 @@ mod tests {
     #[case::huge("4000000000w")]
     fn what_is_not_a_time_to_come_is_refused(#[case] text: &str) {
         assert_eq!(parse(text, &now()), None);
+    }
+
+    #[rstest]
+    #[case::a_day("fri", "2020-06-19")]
+    #[case::days("mon to wed", "2020-06-22 to 2020-06-24")]
+    #[case::an_hour("tomorrow 9am", "2020-06-18 09:00-10:00")]
+    #[case::hours("fri 12:00-13:30", "2020-06-19 12:00-13:30")]
+    #[case::overnight("fri 22:00 to sat 1:00", "2020-06-19 22:00 to 2020-06-20 01:00")]
+    #[case::gone_by("2020-01-03 9:00", "2020-01-03 09:00-10:00")]
+    fn an_events_time_is_read_and_written_the_same(#[case] text: &str, #[case] expected: &str) {
+        let when = span(text, &now()).expect("a time");
+
+        assert_eq!(written(when), expected);
+        assert_eq!(span(expected, &now()), Some(when));
+    }
+
+    #[rstest]
+    #[case::backwards("fri 13:00-12:00")]
+    #[case::days_backwards("2020-06-19 to 2020-06-18")]
+    #[case::no_hour("fri noonish")]
+    #[case::nothing("")]
+    fn what_is_no_time_for_an_event_is_refused(#[case] text: &str) {
+        assert_eq!(span(text, &now()), None);
     }
 
     #[test]

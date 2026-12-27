@@ -3,9 +3,11 @@
 //! Two Maildir accounts (or one pimdir store) filled from [`messages`], and an SMTP server on
 //! localhost that accepts everything ([`smtp`]); mail to the demo address comes back to its inbox.
 //! Images that mail points to come from a web server on localhost too ([`web`]).
+//! Its calendars are on a `CalDAV` server on localhost ([`calendar`]).
 //! The demo runs the same code paths as a real account.
 
 mod art;
+mod calendar;
 mod config;
 mod contacts;
 mod maildir;
@@ -20,6 +22,7 @@ use anyhow::{Context, Result};
 use jiff::ZonedDateTime;
 use tempfile::TempDir;
 
+use crate::calendar::CalendarAccount;
 use crate::mail::Accounts;
 use crate::worker::AccountSpec;
 
@@ -75,6 +78,13 @@ impl Demo {
             database: Some(self.config.with_file_name(DATABASE)),
         }
     }
+}
+
+/// The demo's calendars. Starts the server they are on,
+/// which runs until the process ends.
+pub fn calendars() -> Result<CalendarAccount> {
+    let port = calendar::start(&ZonedDateTime::now())?;
+    Ok(calendar::account(port))
 }
 
 /// Writes the demo accounts under `dir`, returning the config path. The Maildir store also starts

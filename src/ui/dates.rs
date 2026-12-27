@@ -117,6 +117,17 @@ pub fn span(when: When) -> String {
     }
 }
 
+/// The time of day of `when`, in local time.
+pub fn hours(when: When) -> String {
+    match when {
+        When::Days(..) => "all day".to_owned(),
+        When::Hours(start, end) => {
+            let time = |moment| local(moment).strftime("%H:%M").to_string();
+            format!("{}–{}", time(start), time(end))
+        }
+    }
+}
+
 /// `date` in the system's time zone.
 pub fn local(date: Timestamp) -> ZonedDateTime {
     date.to_zoned_datetime(TimeZone::system())

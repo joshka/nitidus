@@ -17,3 +17,5 @@ mail, how it is checked, or how it builds. Add one when a choice would surprise 
    in Himalaya's config, which refuses keys it doesn't know.
 1. [Images in mail](0007-images-in-mail.md): those sent along are drawn, those on the web only on a
    key, as fetching them tells the sender.
+1. [Calendars](0008-calendars.md): spoken to over CalDAV in-process, apart from mail, and never
+   written to from an old version or offline.

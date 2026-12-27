@@ -64,6 +64,8 @@ impl App {
         frame.render_widget(self.top_bar(), top);
         self.panes = Panes::default();
         self.reader.keys = chip_keys();
+        let invitation = self.reader.invitation();
+        self.reader.fit = invitation.and_then(|event| self.planner.fit(event));
         self.reader.widest = match self.measure {
             Measure::Set => Some(self.settings.read.width.max(NARROWEST)),
             Measure::Pane => None,
@@ -243,6 +245,8 @@ impl App {
             Some(Overlay::Finder(picker) | Overlay::Contacts(picker)) => {
                 frame.render_widget(picker, area);
             }
+            Some(Overlay::Agenda(panel)) => frame.render_widget(panel, area),
+            Some(Overlay::Event(form)) => frame.render_widget(form, area),
             Some(Overlay::Theme(picker)) => frame.render_widget(picker, area),
             Some(Overlay::Go) => frame.render_widget(&self.go_panel(), area),
             Some(Overlay::Copy) => frame.render_widget(&self.copy_panel(), area),

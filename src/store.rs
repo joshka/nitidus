@@ -1,11 +1,12 @@
 //! What nitidus keeps between runs, in one `SQLite` file: mailbox listings and messages read, so
 //! opening is instant and works offline; writes not yet confirmed and the draft being written, so
 //! a crash loses none; which messages are hidden until later; and who the account knows, from
-//! its mail and its address book.
+//! its mail and its address book. Calendars are kept too, for every account.
 //!
 //! Everything about mail here is a copy except the [`journal`], the draft and the snoozes. The file
 //! holds mail, so only its owner can read it.
 
+mod calendar;
 mod contacts;
 mod drafts;
 mod journal;
@@ -33,7 +34,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 /// What each version of the file added to the one before; the last is what this build reads and
 /// writes. Rows belong to one account each. Journal numbers are never used again (`AUTOINCREMENT`):
 /// a run knows its errands by them long after they are crossed out.
-const VERSIONS: [&str; 4] = [
+const VERSIONS: [&str; 5] = [
     "
     CREATE TABLE mailboxes (
         account TEXT PRIMARY KEY,
@@ -127,6 +128,13 @@ const VERSIONS: [&str; 4] = [
         name TEXT NOT NULL,
         also TEXT NOT NULL,
         PRIMARY KEY (account, email)
+    ) WITHOUT ROWID;
+",
+    // Calendars belong to no mail account; `source` says whose they are and where.
+    "
+    CREATE TABLE calendar (
+        source TEXT PRIMARY KEY,
+        json TEXT NOT NULL
     ) WITHOUT ROWID;
 ",
 ];

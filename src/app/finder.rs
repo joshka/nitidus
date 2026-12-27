@@ -1,6 +1,7 @@
 //! One box for everything: commands by name, mailboxes and views to go to, people to write to or
 //! hear from, and a search for whatever was typed.
 
+use jiff::ZonedDateTime;
 use ratatui::crossterm::event::KeyEvent;
 
 use super::action::Action;
@@ -39,6 +40,12 @@ pub enum Found {
     /// Text to copy, and what it is called.
     Copy(&'static str, String),
 
+    /// What is coming up.
+    Calendar,
+
+    /// An event to make, today to begin with.
+    NewEvent,
+
     /// Something to do with masked addresses.
     Masked(MaskedCommand),
 }
@@ -52,6 +59,7 @@ impl App {
             "Find a command, mailbox, person or message",
             commands
                 .chain(self.contacts_command())
+                .chain(self.calendar_commands())
                 .chain(self.masked_commands())
                 .chain(self.places())
                 .collect(),
@@ -120,6 +128,8 @@ impl App {
             Found::Contacts => self.open_contacts(),
             Found::Contact(contact) => self.show_contact(&contact),
             Found::Copy(name, text) => self.copy(name, &text),
+            Found::Calendar => self.open_agenda(),
+            Found::NewEvent => self.new_event(ZonedDateTime::now().date()),
             Found::Masked(command) => self.masked_command(command),
         }
     }

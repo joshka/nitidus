@@ -13,10 +13,12 @@ use super::quick_reply::QuickReply;
 use super::recipients::Header;
 use super::rules::MakingRule;
 use super::when::{Choice, Waits};
+use crate::calendar::Write;
 use crate::cli::ThemeChoice;
 use crate::mail::{MaskedAddress, Placed, Selection};
 use crate::model::{Query, Rule};
-use crate::ui::overlay::{Confirm, Outcome, Picker, Prompt, Recipients};
+use crate::ui::agenda::AgendaPanel;
+use crate::ui::overlay::{Confirm, EventForm, Outcome, Picker, Prompt, Recipients};
 use crate::ui::reader::Drawer;
 use crate::worker::AfterDownload;
 
@@ -60,6 +62,12 @@ pub enum Overlay {
 
     /// The address book, or what can be done with one contact.
     Contacts(Picker<Found>),
+
+    /// What is coming up.
+    Agenda(AgendaPanel),
+
+    /// An event being filled in.
+    Event(EventForm),
 
     /// Masked addresses.
     Masked(Picker<MaskedAddress>),
@@ -173,6 +181,9 @@ pub enum ConfirmFor {
 
     /// Throwing the draft away.
     Discard,
+
+    /// Writing this to a calendar.
+    Calendar(Write),
 }
 
 impl App {
@@ -193,6 +204,8 @@ impl App {
             Overlay::Rule(making) => self.on_rule_key(making, key),
             Overlay::Scheduled(picker) => self.on_scheduled_key(picker, key),
             Overlay::Contacts(picker) => self.on_contacts_key(picker, key),
+            Overlay::Agenda(panel) => self.on_agenda_key(panel, key),
+            Overlay::Event(form) => self.on_event_key(form, key),
             Overlay::Masked(picker) => self.on_masked_key(picker, key),
             Overlay::MaskedChoice(picker, address) => {
                 self.on_masked_choice_key(picker, address, key);
@@ -298,6 +311,7 @@ impl App {
             ConfirmFor::RunRules(rules) => self.run_rules(&rules),
             ConfirmFor::Unattached(when) => self.send_checked(when),
             ConfirmFor::Discard => self.discard_draft(),
+            ConfirmFor::Calendar(write) => self.write_calendar(write),
         }
     }
 }

@@ -8,11 +8,13 @@
 //! - [`model`] holds the mailboxes as the user sees them, over the copy [`store`] keeps on disk.
 //! - [`worker`] runs requests on threads of their own, each over a [`mail`] session, which runs
 //!   Himalaya's commands in-process and decodes their JSON.
+//! - [`calendar`] lists and changes events on a thread of its own, over a server of its own.
 //! - [`picture`] decodes the images in mail, and [`web`] fetches those the user asks for.
 //! - [`ui`] holds the components, each owning its state and drawing itself.
 //! - [`system`] and [`terminal`] are the edges: the editor, the opener, and the terminal itself.
 
 mod app;
+mod calendar;
 mod cli;
 mod demo;
 mod mail;
@@ -90,10 +92,11 @@ fn run_demo(cli: &Cli, args: &DemoArgs) -> Result<()> {
         return Ok(());
     }
     let settings = cli.settings.as_deref().map(Settings::load);
-    let settings = settings.transpose()?.unwrap_or_else(|| Settings {
+    let mut settings = settings.transpose()?.unwrap_or_else(|| Settings {
         path: demo.config.with_file_name("settings.toml"),
         ..Settings::default()
     });
+    settings.calendar = Some(demo::calendars()?);
     run(&demo.account(cli.account.clone()), settings, cli)
 }
 

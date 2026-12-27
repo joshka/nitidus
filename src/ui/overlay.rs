@@ -3,6 +3,7 @@
 //! state, handles its own keys, and draws itself centred over the screen.
 
 mod confirm;
+mod event_form;
 mod picker;
 mod prompt;
 mod recipients;
@@ -13,6 +14,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Clear, Widget};
 
 pub use self::confirm::Confirm;
+pub use self::event_form::{EventForm, Filled};
 pub use self::picker::Picker;
 pub use self::prompt::Prompt;
 pub use self::recipients::Recipients;

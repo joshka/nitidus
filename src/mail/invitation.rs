@@ -16,6 +16,7 @@ use ical::value::IcalValue;
 use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan as _};
+use serde::{Deserialize, Serialize};
 
 pub use self::answer::{Answer, Rsvp};
 use super::envelope::Address;
@@ -35,6 +36,9 @@ const PLACING: [IcalPropKind; 3] = [
 pub struct Invitation {
     /// What the message does about it.
     pub purpose: Purpose,
+
+    /// What calendars know it by.
+    pub uid: Option<String>,
 
     /// What it is called.
     pub title: String,
@@ -66,13 +70,32 @@ pub enum Purpose {
 }
 
 /// When an event is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum When {
     /// From one moment to another.
     Hours(Timestamp, Timestamp),
 
     /// Whole days, the last one included.
     Days(Date, Date),
+}
+
+impl When {
+    /// Its first moment and the first after it, whole days going by the clock here.
+    pub fn bounds(self) -> (Timestamp, Timestamp) {
+        match self {
+            Self::Hours(start, end) => (start, end),
+            Self::Days(first, last) => {
+                let after = last.tomorrow().unwrap_or(last);
+                (midnight(first), midnight(after))
+            }
+        }
+    }
+}
+
+/// The moment `day` starts here.
+fn midnight(day: Date) -> Timestamp {
+    let start = day.to_zoned_datetime(TimeZone::system());
+    start.map_or(Timestamp::MIN, |start| start.timestamp())
 }
 
 impl Invitation {
@@ -83,10 +106,12 @@ impl Invitation {
         let event = event(&calendar)?;
         Some(Self {
             purpose: purpose(&calendar),
-            title: text(event, IcalPropKind::Summary).unwrap_or_else(|| "(untitled)".to_owned()),
+            uid: event_text(event, IcalPropKind::Uid),
+            title: event_text(event, IcalPropKind::Summary)
+                .unwrap_or_else(|| "(untitled)".to_owned()),
             when: when(&calendar, event),
             repeats: value(event, IcalPropKind::RRule).and_then(repeats),
-            place: text(event, IcalPropKind::Location),
+            place: event_text(event, IcalPropKind::Location),
             organizer: organizer(event),
         })
     }
@@ -130,7 +155,7 @@ fn value<'c, 'a>(event: &'c IcalComponent<'a>, kind: IcalPropKind) -> Option<&'c
 }
 
 /// The text of an event's `kind` property on one line, `None` when blank.
-fn text(event: &IcalComponent<'_>, kind: IcalPropKind) -> Option<String> {
+pub fn event_text(event: &IcalComponent<'_>, kind: IcalPropKind) -> Option<String> {
     value(event, kind).and_then(words)
 }
 
@@ -184,9 +209,13 @@ fn when(calendar: &Ical<'_>, event: &IcalComponent<'_>) -> Option<When> {
         .retain(|prop| PLACING.iter().any(|&kind| prop.name == kind.into()));
     let zones = tzdb::zones(&calendar.components, LAST_YEAR);
     let timeline = IcalRecurTimeline::of_component(&once, &zones);
-    let placed = timeline.expand(i64::MIN, i64::MAX).next()?;
+    when_placed(&timeline.expand(i64::MIN, i64::MAX).next()?)
+}
+
+/// When `placed` is, one time of an event.
+pub fn when_placed(placed: &IcalRecurInstant) -> Option<When> {
     if placed.date {
-        return days(&placed);
+        return days(placed);
     }
     let moment = |seconds| {
         if placed.floating {
@@ -260,6 +289,7 @@ mod tests {
 
         let expected = Invitation {
             purpose: Purpose::Asks,
+            uid: Some("review@x.test".to_owned()),
             title: "Design review, part 2".to_owned(),
             when: Some(When::Hours(
                 at("2020-06-19T14:00:00Z"),

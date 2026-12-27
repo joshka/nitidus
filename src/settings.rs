@@ -14,6 +14,7 @@ use std::{env, fs};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
 
+use crate::calendar::CalendarAccount;
 use crate::cli::ThemeChoice;
 use crate::mail::{OwnAccounts, email_of};
 use crate::model::{Query, Rule};
@@ -36,6 +37,9 @@ pub struct Settings {
 
     /// The accounts, written as in Himalaya's config.
     pub accounts: OwnAccounts,
+
+    /// The calendars, shown whichever account is open.
+    pub calendar: Option<CalendarAccount>,
 
     /// The palette, unless the command line picks one.
     pub theme: Option<ThemeChoice>,
