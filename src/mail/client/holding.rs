@@ -11,16 +11,19 @@ mod wire;
 use std::collections::HashMap;
 
 use anyhow::{Context as _, Result, bail};
-use himalaya::unified::backend::Backend;
 use jiff::Timestamp;
 use jiff::fmt::rfc2822;
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
-use self::wire::{Answer, Envelope, Found, Identity, Said, Subject, Submission, back_to, reason};
+use self::wire::{Envelope, Identity, Subject, Submission};
 use super::MailClient;
+use super::jmap::{Found, Said, back_to, reason};
 use super::writing::{temporary, utf8};
 use crate::mail::{Draft, Mailbox, MessageRef, Receipt, Role, Submit};
+
+/// What a message is read through.
+const MAIL: &str = "urn:ietf:params:jmap:mail";
 
 /// What a server must offer to hold mail.
 const SUBMISSION: &str = "urn:ietf:params:jmap:submission";
@@ -147,7 +150,7 @@ impl MailClient {
             "accountId": account, "properties": ["id", "subject"],
             "#ids": back_to("s", "EmailSubmission/get", "/list/*/emailId"),
         });
-        let mut answers = self.call(&json!([
+        let mut answers = self.ask(&json!([
             ["EmailSubmission/query", {"accountId": account, "filter": {"after": now}}, "q"],
             ["EmailSubmission/get", submissions, "s"],
             ["Email/get", subjects, "e"],
@@ -174,7 +177,7 @@ impl MailClient {
             "accountId": account,
             "update": {submission: {"undoStatus": "canceled"}},
         });
-        let mut answers = self.call(&json!([["EmailSubmission/set", set, "c"]]))?;
+        let mut answers = self.ask(&json!([["EmailSubmission/set", set, "c"]]))?;
         let canceled: Value = answers.take("c")?;
         if canceled["updated"].get(submission).is_some() {
             return Ok(Ok(()));
@@ -189,7 +192,7 @@ impl MailClient {
         let drafts = in_role(&mailboxes, Role::Drafts).context("no Drafts mailbox")?;
         let as_draft = json!({"mailboxIds": {drafts: true}, "keywords/$draft": true});
         let set = json!({"accountId": account, "update": {message: as_draft}});
-        let mut answers = self.call(&json!([["Email/set", set, "m"]]))?;
+        let mut answers = self.ask(&json!([["Email/set", set, "m"]]))?;
         let moved: Value = answers.take("m")?;
         let refused = &moved["notUpdated"][message];
         if !refused.is_null() && refused["type"] != "notFound" {
@@ -203,14 +206,9 @@ impl MailClient {
 
     /// The account to hold mail in, and for how many seconds at most; `None` when the server can't.
     fn holds_mail(&mut self) -> Result<Option<(String, i64)>> {
-        if !matches!(self.storage(), Ok(Some(Backend::Jmap))) {
+        let Some(session) = self.jmap_session()? else {
             return Ok(None);
-        }
-        if self.session.jmap.is_none() {
-            self.open_jmap()?;
-        }
-        let (_, client) = self.session.jmap.as_ref().context("no JMAP session")?;
-        let session = client.session().context("no JMAP session")?;
+        };
         let Ok(account) = session.account_for(SUBMISSION) else {
             return Ok(None);
         };
@@ -238,7 +236,7 @@ impl MailClient {
             "create": {"held": submission},
             "onSuccessUpdateEmail": {"#held": route.as_sent()},
         });
-        let mut answers = self.call(&json!([["EmailSubmission/set", set, "h"]]))?;
+        let mut answers = self.ask(&json!([["EmailSubmission/set", set, "h"]]))?;
         let submitted: Value = answers.take("h")?;
         let id = submitted["created"]["held"]["id"].as_str();
         id.map(str::to_owned).with_context(|| {
@@ -250,7 +248,7 @@ impl MailClient {
     /// The identity `message` goes out as, that identity's address, and its recipients, as the
     /// server read them. A delay has to be given with the sender, and then the recipients too.
     fn routed(&mut self, account: &str, message: &str) -> Result<(String, String, Vec<Value>)> {
-        let mut answers = self.call(&json!([
+        let mut answers = self.ask(&json!([
             ["Identity/get", {"accountId": account}, "i"],
             ["Email/get", {
                 "accountId": account, "ids": [message],
@@ -276,15 +274,9 @@ impl MailClient {
         Ok((identity.id, identity.email, recipients.collect()))
     }
 
-    /// Makes method calls and answers what each said.
-    fn call(&mut self, calls: &Value) -> Result<Said> {
-        let request = json!({
-            "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", SUBMISSION],
-            "methodCalls": calls,
-        });
-        let request = request.to_string();
-        let answer: Answer = self.run(["jmap", "request", "--", &request])?.decode()?;
-        Ok(Said(answer.response.method_responses))
+    /// Makes method calls about mail and sending it.
+    fn ask(&mut self, calls: &Value) -> Result<Said> {
+        self.call(&[MAIL, SUBMISSION], calls)
     }
 }
 

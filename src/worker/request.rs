@@ -76,6 +76,9 @@ pub enum Request {
     /// Send or save a draft.
     Submit(Box<Draft>, Submit),
 
+    /// The account's address book.
+    Contacts,
+
     /// Whether the account has masked addresses.
     Masks,
 
@@ -219,7 +222,9 @@ impl Request {
             | Self::HeldMail
             | Self::Template(_)
             | Self::Download(_) => Lane::Read,
-            Self::Counts | Self::Fetch(_) | Self::ClearOthers(_) => Lane::Background,
+            Self::Contacts | Self::Counts | Self::Fetch(_) | Self::ClearOthers(_) => {
+                Lane::Background
+            }
             Self::Flag(_)
             | Self::Move(_)
             | Self::Copy(_)
@@ -270,6 +275,7 @@ impl Request {
             Self::DeleteMailbox(id) => delete_mailbox(client, &id),
             Self::Template(opening) => template(client, *opening),
             Self::Submit(draft, how) => submit(client, &draft, how),
+            Self::Contacts => answer("read contacts", client.contacts(), Response::Contacts),
             Self::Masks => {
                 let has = client.has_masked_addresses();
                 answer("ask for masked addresses", has, Response::Masks)

@@ -9,6 +9,7 @@ mod action;
 mod arrivals;
 mod compose;
 mod connection;
+mod contacts;
 mod copying;
 mod drawer;
 mod elsewhere;
@@ -64,7 +65,7 @@ use self::opening::Opening;
 use self::outbox::Outbox;
 use self::overlay::Overlay;
 use self::stock::Stock;
-use crate::mail::{Accounts, MessageRef};
+use crate::mail::{Accounts, Contact, MessageRef};
 use crate::model::{Boxes, Query};
 use crate::settings::{ReaderPlace, Settings, SidebarPlace, Watch};
 use crate::store::Store;
@@ -202,6 +203,9 @@ pub struct App {
     /// Whether the user is looking, as far as the terminal says.
     attention: Attention,
 
+    /// The address book, as last read.
+    contacts: Vec<Contact>,
+
     /// Whether the account has masked addresses.
     masks: Masks,
 
@@ -270,7 +274,9 @@ impl App {
     pub fn new(account: &AccountSpec, settings: Settings, mailbox: Option<String>) -> Self {
         let name = account.account.as_deref().unwrap_or(NO_ACCOUNT).to_owned();
         let database = account.account.as_ref().and(account.database.as_deref());
-        let (boxes, trouble) = open_boxes(database, &name);
+        let (mut boxes, trouble) = open_boxes(database, &name);
+        let contacts = boxes.store.contacts();
+        let contacts = boxes.settle(contacts).unwrap_or_default();
         let views = settings.views.as_ref();
         let mut app = Self {
             accounts: account.accounts.clone(),
@@ -315,6 +321,7 @@ impl App {
             panes: Panes::default(),
             attention: Attention::Here,
             watch: Watch::new(&settings.path),
+            contacts,
             masks: Masks::Missing,
             quit: false,
             settings,

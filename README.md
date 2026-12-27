@@ -71,6 +71,10 @@ nitidus demo             # a fake Maildir account, no login needed
   attach files, and send, send later or save. Sending goes through Himalaya (SMTP, JMAP, Gmail,
   Graph). A reply goes out from whichever of your addresses it was written to, and `f` on the review
   screen picks another. A draft being written survives a crash.
+- Contacts, where the account has them over JMAP (Fastmail): recipients are completed from the
+  address book too, by name, nickname or organization. `ctrl-k` looks someone up, to write to them,
+  find their mail or copy their number. The address book is kept for reading offline, and nitidus
+  never changes it.
 - Masked addresses, where the account has them (Fastmail): make one for a site, see what each gets,
   and stop the mail of one that gets junk. They are in the `ctrl-k` box.
 - One box (`ctrl-k` or `:`) for any command, mailbox, view, person to write to or hear from, or

@@ -5,6 +5,7 @@
 //! The demo runs the same code paths as a real account.
 
 mod config;
+mod contacts;
 mod maildir;
 mod messages;
 mod pimdir;
@@ -21,6 +22,9 @@ use crate::worker::AccountSpec;
 
 /// The demo address, which the SMTP sink delivers back to the inbox.
 const ME: (&str, &str) = ("Rae Field", "rae@nitidus.test");
+
+/// The file nitidus keeps the demo's mail and contacts in.
+const DATABASE: &str = "nitidus.db";
 
 /// Where the demo's mail lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +57,7 @@ impl Demo {
             .or_else(|| temporary.as_ref().map(|t| t.path().to_owned()))
             .unwrap_or_default();
         let config = create(&root, store)?;
+        contacts::seed(&config.with_file_name(DATABASE))?;
         Ok(Self {
             _temporary: temporary,
             config,
@@ -64,7 +69,7 @@ impl Demo {
         AccountSpec {
             accounts: Accounts::Files(vec![self.config.clone()]),
             account: Some(name.unwrap_or_else(|| "demo".into())),
-            database: Some(self.config.with_file_name("nitidus.db")),
+            database: Some(self.config.with_file_name(DATABASE)),
         }
     }
 }

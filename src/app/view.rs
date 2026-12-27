@@ -238,7 +238,9 @@ impl App {
             ) => {
                 frame.render_widget(picker, area);
             }
-            Some(Overlay::Finder(picker)) => frame.render_widget(picker, area),
+            Some(Overlay::Finder(picker) | Overlay::Contacts(picker)) => {
+                frame.render_widget(picker, area);
+            }
             Some(Overlay::Theme(picker)) => frame.render_widget(picker, area),
             Some(Overlay::Go) => frame.render_widget(&self.go_panel(), area),
             Some(Overlay::Copy) => frame.render_widget(&self.copy_panel(), area),

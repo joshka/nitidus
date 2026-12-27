@@ -177,6 +177,7 @@ fn responses(
 /// The session: where things are and what the server can do.
 fn session(url: &str) -> Value {
     let mail = "urn:ietf:params:jmap:mail";
+    let contacts = "urn:ietf:params:jmap:contacts";
     let masked = "https://www.fastmail.com/dev/maskedemail";
     let submission = "urn:ietf:params:jmap:submission";
     json!({
@@ -186,7 +187,7 @@ fn session(url: &str) -> Value {
                 mail: {}, submission: { "maxDelayedSend": 86400 },
             },
         } },
-        "primaryAccounts": { mail: "A", submission: "A", masked: "A" },
+        "primaryAccounts": { mail: "A", submission: "A", masked: "A", contacts: "A" },
         "capabilities": { "urn:ietf:params:jmap:core": {}, mail: {}, submission: {} },
         "apiUrl": format!("{url}/api"),
         "downloadUrl": format!("{url}/download/{{accountId}}/{{blobId}}/{{name}}?type={{type}}"),

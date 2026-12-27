@@ -3,13 +3,13 @@
 //! Himalaya command covers, so it goes through `jmap request`.
 
 use anyhow::{Context as _, Result, bail};
-use himalaya::unified::backend::Backend;
 use jiff::Timestamp;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::MailClient;
+use super::jmap::{self, Found};
 
 /// The capability of servers that have masked addresses.
 const MASKED: &str = "https://www.fastmail.com/dev/maskedemail";
@@ -57,28 +57,6 @@ pub enum MaskedState {
     Deleted,
 }
 
-/// The raw answer of `jmap request`.
-#[derive(Deserialize)]
-struct Answer {
-    /// What the server said.
-    response: Answers,
-}
-
-/// The answers to the method calls of one request.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Answers {
-    /// Each as its method's name, what it says and the call's name.
-    method_responses: Vec<(String, Value, String)>,
-}
-
-/// What `MaskedEmail/get` found.
-#[derive(Deserialize)]
-struct Found {
-    /// The addresses.
-    list: Vec<MaskedAddress>,
-}
-
 /// What the server fills in of a new address.
 #[derive(Deserialize)]
 struct Made {
@@ -92,12 +70,12 @@ struct Made {
 impl MailClient {
     /// Whether the account has masked addresses.
     pub fn has_masked_addresses(&mut self) -> Result<bool> {
-        Ok(self.masking_account()?.is_some())
+        Ok(self.jmap_account(MASKED)?.is_some())
     }
 
     /// The account's masked addresses still in use, those that got mail last first.
     pub fn masked_addresses(&mut self) -> Result<Vec<MaskedAddress>> {
-        let found: Found = self.ask_masked("get", json!({"ids": null}))?;
+        let found: Found<MaskedAddress> = self.ask_masked("get", json!({"ids": null}))?;
         let mut addresses = found.list;
         addresses.retain(|address| address.state != MaskedState::Deleted);
         addresses.sort_by_key(|address| std::cmp::Reverse(address.last_message_at));
@@ -139,37 +117,14 @@ impl MailClient {
         Ok(())
     }
 
-    /// The account to ask for masked addresses, `None` when there is none.
-    fn masking_account(&mut self) -> Result<Option<String>> {
-        if !matches!(self.storage(), Ok(Some(Backend::Jmap))) {
-            return Ok(None);
-        }
-        if self.session.jmap.is_none() {
-            self.open_jmap()?;
-        }
-        let (_, client) = self.session.jmap.as_ref().context("no JMAP session")?;
-        let session = client.session().context("no JMAP session")?;
-        Ok(session.account_for(MASKED).ok().map(str::to_owned))
-    }
-
     /// Calls a method on masked addresses and answers what it said.
     fn ask_masked<T: DeserializeOwned>(&mut self, method: &str, mut arguments: Value) -> Result<T> {
-        let account = self.masking_account()?;
+        let account = self.jmap_account(MASKED)?;
         arguments["accountId"] = account
             .context("this account has no masked addresses")?
             .into();
-        let request = json!({
-            "using": ["urn:ietf:params:jmap:core", MASKED],
-            "methodCalls": [[format!("MaskedEmail/{method}"), arguments, "0"]],
-        });
-        let request = request.to_string();
-        let answer: Answer = self.run(["jmap", "request", "--", &request])?.decode()?;
-        let mut answers = answer.response.method_responses.into_iter();
-        let (method, said, _) = answers.next().context("the server gave no answer")?;
-        if method == "error" {
-            bail!("{}", reason(&said));
-        }
-        serde_json::from_value(said).with_context(|| format!("read the answer to {method}"))
+        let call = json!([[format!("MaskedEmail/{method}"), arguments, "0"]]);
+        self.call(&[MASKED], &call)?.take("0")
     }
 }
 
@@ -178,8 +133,7 @@ fn reason(error: &Value) -> String {
     if error["type"] == "rateLimit" {
         return "the server allows no more new addresses for now".to_owned();
     }
-    let said = error["description"].as_str().or(error["type"].as_str());
-    format!("the server refused: {}", said.unwrap_or("no reason given"))
+    format!("the server refused: {}", jmap::reason(error))
 }
 
 #[cfg(test)]

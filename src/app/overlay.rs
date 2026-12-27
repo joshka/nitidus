@@ -58,6 +58,9 @@ pub enum Overlay {
     /// Messages waiting to be sent.
     Scheduled(Picker<Scheduled>),
 
+    /// The address book, or what can be done with one contact.
+    Contacts(Picker<Found>),
+
     /// Masked addresses.
     Masked(Picker<MaskedAddress>),
 
@@ -189,6 +192,7 @@ impl App {
             Overlay::Attachment(picker, then) => self.on_attachment_key(picker, then, key),
             Overlay::Rule(making) => self.on_rule_key(making, key),
             Overlay::Scheduled(picker) => self.on_scheduled_key(picker, key),
+            Overlay::Contacts(picker) => self.on_contacts_key(picker, key),
             Overlay::Masked(picker) => self.on_masked_key(picker, key),
             Overlay::MaskedChoice(picker, address) => {
                 self.on_masked_choice_key(picker, address, key);

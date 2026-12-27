@@ -8,7 +8,8 @@ use anyhow::{Context as _, Error, Result, bail};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use super::wire::{Found, Submission, back_to};
+use super::super::jmap::{Found, back_to};
+use super::wire::Submission;
 use super::{HeldMail, Hold, Route};
 use crate::mail::{MailClient, Reach};
 
@@ -71,7 +72,7 @@ impl MailClient {
             ["EmailSubmission/get", submissions(account, "#ids", &found), "s"],
         ]))?;
         let get = json!({"accountId": account, "ids": [message], "properties": ["mailboxIds"]});
-        let mut answers = self.call(&json!([["Email/get", get, "e"]]))?;
+        let mut answers = self.ask(&json!([["Email/get", get, "e"]]))?;
         let messages: Found<Value> = answers.take("e")?;
         let mailboxes = messages.list.first().map(|found| &found["mailboxIds"]);
         let left = mailboxes.is_some_and(|ids| ids.is_object() && ids.get(&route.drafts).is_none());
@@ -81,7 +82,7 @@ impl MailClient {
 
     /// What `calls` find, answered to the call named `s`.
     fn submissions(&mut self, calls: &Value) -> Result<Vec<Submission>> {
-        let found: Found<Submission> = self.call(calls)?.take("s")?;
+        let found: Found<Submission> = self.ask(calls)?.take("s")?;
         Ok(found.list)
     }
 
