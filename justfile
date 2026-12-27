@@ -65,8 +65,8 @@ lint-actions:
 record-site: build
     #!/usr/bin/env bash
     set -euo pipefail
-    printf '%s\n' inbox find search reply archive colors | xargs -P 2 -I{} betamax run tapes/{}.tape
-    for name in {inbox,find,search,reply,archive,colors}.{mp4,png}; do
+    printf '%s\n' inbox find search reply archive colors agenda todo people pictures | xargs -P 2 -I{} betamax run tapes/{}.tape
+    for name in {inbox,find,search,reply,archive,colors,agenda,todo,people,pictures}.{mp4,png}; do
         git lfs clean -- "site/$name" < "target/screens/$name" > "target/screens/$name.lfs"
         mv "target/screens/$name.lfs" "site/$name"
     done

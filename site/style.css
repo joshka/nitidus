@@ -30,7 +30,7 @@ nav a { padding: .7rem 0; font-weight: 560; border-bottom: 3px solid transparent
 nav span { font: .84em ui-monospace, monospace; margin-right: .35em; }
 nav [aria-current] { color: var(--red); border-color: currentColor; }
 figure { margin: 1.2rem 0 2rem; scroll-margin: 5rem; }
-video { display: block; width: 100%; aspect-ratio: 1416 / 642; background: #191b26; border-radius: 6px; }
+video { display: block; width: 100%; aspect-ratio: 1224 / 640; background: #191b26; border-radius: 6px; }
 figcaption { max-width: 78ch; margin: 1rem 0; color: light-dark(#45495a, #c2c4d3); }
 .still { display: block; font-size: .85rem; margin-top: .5rem; }
 kbd, code { font: .92em ui-monospace, monospace; }

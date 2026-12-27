@@ -11,8 +11,8 @@
   <meta property="og:description" content="An experimental terminal mail client built on Himalaya and Ratatui.">
   <meta property="og:url" content="https://www.joshka.net/nitidus/">
   <meta property="og:image" content="https://www.joshka.net/nitidus/inbox.png">
-  <meta property="og:image:width" content="1416">
-  <meta property="og:image:height" content="642">
+  <meta property="og:image:width" content="1224">
+  <meta property="og:image:height" content="640">
   <meta property="og:image:alt" content="nitidus showing an inbox: mailboxes, a message list grouped by date, and an open message">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="style.css">
@@ -57,6 +57,10 @@
       <a href="#reply"><span>04</span> Reply</a>
       <a href="#archive"><span>05</span> Undo</a>
       <a href="#colors"><span>06</span> Themes</a>
+      <a href="#agenda"><span>07</span> Calendar</a>
+      <a href="#todo"><span>08</span> Tasks</a>
+      <a href="#people"><span>09</span> Contacts</a>
+      <a href="#pictures"><span>10</span> Images</a>
     </nav>
     <div aria-live="polite">
       <figure id="inbox">
@@ -95,6 +99,30 @@
           <a class="still" href="colors.png">Open full-size still ↗</a>
         </figcaption>
       </figure>
+      <figure id="agenda">
+        <video controls playsinline preload="metadata" poster="agenda.png" src="agenda.mp4" aria-label="Calendar" aria-describedby="agenda-text"></video>
+        <figcaption id="agenda-text"><kbd>g</kbd> <kbd>c</kbd> lists what is coming up across all your calendars. <kbd>n</kbd> adds an event, with the time typed as you would say it.
+          <a class="still" href="agenda.png">Open full-size still ↗</a>
+        </figcaption>
+      </figure>
+      <figure id="todo">
+        <video controls playsinline preload="metadata" poster="todo.png" src="todo.mp4" aria-label="Tasks" aria-describedby="todo-text"></video>
+        <figcaption id="todo-text">Tasks sit with the events: overdue, due and for whenever. <kbd>x</kbd> ticks one off, one that repeats comes back when it is next due, and <kbd>t</kbd> adds another.
+          <a class="still" href="todo.png">Open full-size still ↗</a>
+        </figcaption>
+      </figure>
+      <figure id="people">
+        <video controls playsinline preload="metadata" poster="people.png" src="people.mp4" aria-label="Contacts" aria-describedby="people-text"></video>
+        <figcaption id="people-text">Recipients complete from your address book, written to before or not. <kbd>ctrl-k</kbd> looks someone up, to write to them, find their mail or copy their number.
+          <a class="still" href="people.png">Open full-size still ↗</a>
+        </figcaption>
+      </figure>
+      <figure id="pictures">
+        <video controls playsinline preload="metadata" poster="pictures.png" src="pictures.mp4" aria-label="Images" aria-describedby="pictures-text"></video>
+        <figcaption id="pictures-text">Images sent along with a message are drawn in place. Those on the web, like the logo here, load only on <kbd>,</kbd>, because loading them tells the sender you read the mail.
+          <a class="still" href="pictures.png">Open full-size still ↗</a>
+        </figcaption>
+      </figure>
     </div>
 
     <section class="features" aria-labelledby="features">
@@ -109,6 +137,9 @@
         <li><b>Triage</b> one message, marked ones, or every message like this one: archive, delete, label, spam, mute, hide until later.</li>
         <li><b>Undo</b>: a move, delete or send waits five seconds, and <kbd>u</kbd> brings messages back even after that.</li>
         <li><b>Writing</b> a quick reply under the message, or in your own <code>$EDITOR</code> with a review screen before anything sends.</li>
+        <li><b>Calendar and tasks</b> over CalDAV: what is coming up and to be done, and what an invitation clashes with.</li>
+        <li><b>Contacts</b> over JMAP, to complete recipients and look people up.</li>
+        <li><b>Images</b> in terminals that can draw them, and never loaded from the web unasked.</li>
         <li><b>Six themes</b>, tried on as you pick, with text contrast checked by a test.</li>
       </ul>
       <details class="keys">
@@ -158,6 +189,7 @@
             <dt><kbd>o</kbd> <kbd>S</kbd></dt><dd>open, save attachments</dd>
             <dt><kbd>L</kbd> <kbd>B</kbd></dt><dd>links, open in browser</dd>
             <dt><kbd>.</kbd></dt><dd>answer, copy a code, open a page</dd>
+            <dt><kbd>,</kbd></dt><dd>load images from the web</dd>
             <dt><kbd>U</kbd></dt><dd>unsubscribe</dd>
           </dl>
         </div>
@@ -179,6 +211,15 @@
             <dt><kbd>a</kbd> <kbd>A</kbd></dt><dd>attach, detach</dd>
             <dt><kbd>e</kbd></dt><dd>edit again</dd>
             <dt><kbd>x</kbd></dt><dd>discard</dd>
+          </dl>
+        </div>
+        <div>
+          <h3>Calendar</h3>
+          <dl>
+            <dt><kbd>g</kbd> <kbd>c</kbd></dt><dd>open it</dd>
+            <dt><kbd>n</kbd> <kbd>t</kbd></dt><dd>new event, new task</dd>
+            <dt><kbd>x</kbd></dt><dd>task done, or not after all</dd>
+            <dt><kbd>enter</kbd> <kbd>d</kbd></dt><dd>change, delete</dd>
           </dl>
         </div>
         <div>
@@ -228,6 +269,7 @@
         <ul>
           <li>New mail arrives at once only over JMAP; IMAP accounts are checked every 30 seconds.</li>
           <li>Creating, renaming and deleting mailboxes still need a connection.</li>
+          <li>Events and tasks that repeat can’t be moved, and changing any needs a connection.</li>
           <li>Folders don’t nest yet, and there is no inbox across accounts.</li>
           <li>The local copy of your mail is readable only by you, but not encrypted.</li>
         </ul>

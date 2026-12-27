@@ -13,7 +13,7 @@ with a fixed time) and recordings show real behavior. Never test or record again
 ## Recordings
 
 Tapes live in `tapes/` and run with betamax (`just tape <name>`, `just tapes`); they write to the
-ignored `target/screens/`. Keep the binaries out of Git history. Only the six videos and their
+ignored `target/screens/`. Keep the binaries out of Git history. Only the ten videos and their
 posters for [the site](../../site/index.html) have Git LFS pointers in the repository.
 
 Run `just record-site` with Betamax, ffmpeg and Git LFS installed to refresh those pointers. Run
