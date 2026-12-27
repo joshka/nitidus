@@ -7,7 +7,7 @@ use ratatui::crossterm::event::KeyEvent;
 use super::App;
 use super::action::ReadAction;
 use super::overlay::{ConfirmFor, Overlay, PickFor, PromptFor};
-use crate::mail::{ComposeKind, Draft, Suggestion, Template, suggestions};
+use crate::mail::{ComposeKind, Draft, Suggestion, Template, percent_decoded, suggestions};
 use crate::system;
 use crate::ui::overlay::{Confirm, Outcome, Picker, Prompt};
 use crate::worker::{AfterDownload, Download, Request};
@@ -23,6 +23,7 @@ impl App {
             ReadAction::Links => self.pick_link(),
             ReadAction::Link(number) => self.open_link(number),
             ReadAction::Browser => self.open_html(),
+            ReadAction::Images => self.load_remote_pictures(),
             ReadAction::Source => self.toggle_source(),
             ReadAction::Find => self.prompt_find(),
             ReadAction::Conversation => self.toggle_conversation(),
@@ -263,30 +264,17 @@ fn unsubscribe_draft(mailto: &str) -> Draft {
     let subject = query.split('&').find_map(|pair| {
         let (name, value) = pair.split_once('=')?;
         name.eq_ignore_ascii_case("subject")
-            .then(|| percent_decoded(value))
+            .then(|| header_text(value))
     });
     let mut draft = Draft::from_template(ComposeKind::New, Template::default());
-    draft.to = vec![percent_decoded(address)];
+    draft.to = vec![header_text(address)];
     draft.subject = subject.unwrap_or_else(|| "unsubscribe".to_owned());
     draft
 }
 
 /// `text` with `%20` and the like decoded, and line breaks left out so it stays one header.
-fn percent_decoded(text: &str) -> String {
-    let mut bytes = Vec::with_capacity(text.len());
-    let mut rest = text.as_bytes();
-    while let Some((&first, after)) = rest.split_first() {
-        let code = after.get(..2).and_then(|hex| std::str::from_utf8(hex).ok());
-        let decoded = code.and_then(|hex| u8::from_str_radix(hex, 16).ok());
-        if let (b'%', Some(byte)) = (first, decoded) {
-            bytes.push(byte);
-            rest = &after[2..];
-        } else {
-            bytes.push(first);
-            rest = after;
-        }
-    }
-    let text = String::from_utf8_lossy(&bytes);
+fn header_text(text: &str) -> String {
+    let text = percent_decoded(text);
     text.chars().filter(|c| !c.is_control()).collect()
 }
 

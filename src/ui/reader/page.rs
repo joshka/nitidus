@@ -4,6 +4,7 @@ use ratatui::prelude::*;
 
 use super::body::{bars, heading_style, quote_depth, quote_style};
 use super::links;
+use super::pictures::{Row, Spot};
 use crate::mail::{Look, Run};
 use crate::ui::theme;
 
@@ -15,13 +16,30 @@ pub fn room(width: u16) -> usize {
     usize::from(width.saturating_sub(NUMBER_ROOM))
 }
 
-/// `page` as styled lines, numbering each link by its place in `links`.
-pub fn lines(page: &[Vec<Run>], links: &[String]) -> Vec<Line<'static>> {
-    let styled = page.iter().enumerate().map(|(index, line)| {
-        let after = page.get(index + 1).map_or(&[][..], Vec::as_slice);
-        styled(line, after, links)
+/// `page` as styled lines, numbering each link by its place in `links`, with blank lines where its
+/// images go. Each image is answered with the line it starts on.
+pub fn lines(page: &[Row], links: &[String]) -> (Vec<Line<'static>>, Vec<(usize, Spot)>) {
+    let mut text = Vec::new();
+    let mut images = Vec::new();
+    for (index, row) in page.iter().enumerate() {
+        match row {
+            Row::Words(line) => text.push(styled(line, words_after(&page[index + 1..]), links)),
+            Row::Images(spots) => {
+                images.extend(spots.iter().map(|&spot| (text.len(), spot)));
+                text.extend((0..row.height()).map(|_| Line::default()));
+            }
+        }
+    }
+    (text, images)
+}
+
+/// The next line of text in `rows`, empty when there is none.
+fn words_after(rows: &[Row]) -> &[Run] {
+    let words = rows.iter().find_map(|row| match row {
+        Row::Words(line) => Some(line.as_slice()),
+        Row::Images(_) => None,
     });
-    styled.collect()
+    words.unwrap_or_default()
 }
 
 /// One line, followed by the line `after`, where a link may go on. A link has its number after its
@@ -109,10 +127,16 @@ mod tests {
     use super::*;
     use crate::mail::html_lines;
 
+    /// `html` laid out 30 columns wide.
+    fn rows(html: &str) -> Vec<Row> {
+        let page = html_lines(html, 30, &[]).into_iter();
+        page.map(Row::Words).collect()
+    }
+
     /// `html` drawn 30 columns wide, as plain text.
     fn shown(html: &str) -> String {
         let links = ["https://a.test/?x=1&y=2".to_owned()];
-        let drawn = lines(&html_lines(html, 30), &links);
+        let (drawn, _) = lines(&rows(html), &links);
         let text: Vec<String> = drawn.iter().map(ToString::to_string).collect();
         text.join("\n")
     }
@@ -134,7 +158,7 @@ mod tests {
 
     #[test]
     fn strong_text_is_bold() {
-        let lines = lines(&html_lines("A <b>claim</b>", 30), &[]);
+        let (lines, _) = lines(&rows("A <b>claim</b>"), &[]);
 
         let bold = lines[0].spans.iter().find(|span| span.content == "claim");
         assert!(bold.is_some_and(|span| span.style.add_modifier.contains(Modifier::BOLD)));

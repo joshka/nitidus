@@ -22,6 +22,10 @@ pub enum Lane {
 
     /// Something nobody is waiting for: syncing, counting, fetching ahead.
     Background,
+
+    /// Something from the web rather than the account, which may take its time without holding up
+    /// mail.
+    Web,
 }
 
 /// A request's place in the order requests were sent, across lanes.
@@ -55,6 +59,9 @@ pub struct Lanes {
 
     /// See [`Lane::Background`].
     background: Sender<Job>,
+
+    /// See [`Lane::Web`].
+    web: Sender<Job>,
 }
 
 impl Lanes {
@@ -67,6 +74,7 @@ impl Lanes {
             reads: lane(client().for_reading()),
             writes: lane(client()),
             background: lane(client().for_reading()),
+            web: lane(client()),
         }
     }
 
@@ -76,6 +84,7 @@ impl Lanes {
             Lane::Read => &self.reads,
             Lane::Write => &self.writes,
             Lane::Background => &self.background,
+            Lane::Web => &self.web,
         };
         let _stopped = lane.send((ticket, request));
     }
@@ -110,7 +119,7 @@ fn serve(mut client: MailClient, turn: &Turn, inbox: &Receiver<Job>, outbox: &Se
 
 /// Runs `request`. Where mail is kept in files, one that rewrites them runs alone.
 fn run_in_turn(request: Request, client: &mut MailClient, turn: &Turn) -> Response {
-    if !client.keeps_files() {
+    if request.lane() == Lane::Web || !client.keeps_files() {
         return request.run(client);
     }
     if request.rewrites() {

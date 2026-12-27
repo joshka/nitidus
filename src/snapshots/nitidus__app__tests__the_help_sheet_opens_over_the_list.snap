@@ -11,19 +11,19 @@ expression: screen
   ↑ Sent          enter   open                                ctrl-f   find in the message                             ▕
   ▤ Archive           g   go to…                                   =   reading width / whole pane           grounds    ▕
   ! Spam              :   find anything                          L B   links / open in browser                         ▕
-  ✕ Trash             i   one message at a time                  1 9   first … ninth link                   Rust       ▕
-                    esc   back / clear                           . U   answer, copy code or open page / u              ▕
-  VIEWS             n p   next / prev (reader)                   H Y   source / copy part to clipboard                 ▕
-                                                                                                                       ▕
-  ⌕ Later      Messages                                     Mailboxes                                                  ▕
-  ⌕ Unread          s f   toggle read / flag                       /   search
-  ⌕ Flagged       a d !   archive / delete / spam                  \   search every mailbox
-  ⌕ Files           w ~   hide until later / mute                  v   save search as a view
-  ⌕ Failing         M X   make a rule / run rules             ctrl-r   refresh
-  ⌕ Last 2 d        u &   undo / redo                          n R D   new / rename / delete
-                  m y +   move / copy / label                    A P   switch account / theme
-                    x V   mark / mark all                          q   quit
-                      *   mark messages like this
+  ✕ Trash             i   one message at a time                    ,   load images from the web             Rust       ▕
+                    esc   back / clear                           1 9   first … ninth link                              ▕
+  VIEWS             n p   next / prev (reader)                   . U   answer, copy code or open page / u              ▕
+                                                                 H Y   source / copy part to clipboard                 ▕
+  ⌕ Later      Messages                                                                                                ▕
+  ⌕ Unread          s f   toggle read / flag                Mailboxes
+  ⌕ Flagged       a d !   archive / delete / spam                  /   search
+  ⌕ Files           w ~   hide until later / mute                  \   search every mailbox
+  ⌕ Failing         M X   make a rule / run rules                  v   save search as a view
+  ⌕ Last 2 d        u &   undo / redo                         ctrl-r   refresh
+                  m y +   move / copy / label                  n R D   new / rename / delete
+                    x V   mark / mark all                        A P   switch account / theme
+                      *   mark messages like this                  q   quit
                       T   thread view
                       C   compact rows
                   W Z |   reader place / alone / sidebar

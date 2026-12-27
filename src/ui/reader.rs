@@ -7,8 +7,10 @@ mod event;
 mod find;
 mod links;
 mod page;
+mod pictures;
 mod source;
 
+use image::DynamicImage;
 use itertools::Itertools as _;
 use ratatui::prelude::*;
 use ratatui::widgets::{Paragraph, Widget, Wrap};
@@ -17,6 +19,8 @@ use self::body::{body_lines, reflow};
 pub use self::conversation::Turn;
 pub use self::drawer::Drawer;
 use self::find::Find;
+pub use self::pictures::Pictures;
+use self::pictures::Spot;
 use super::card::{Card, Field, Tone};
 use super::layout::{Placeholder, at_most_wide, below};
 use super::movement::{Movement, Navigate};
@@ -48,6 +52,9 @@ pub struct Reader {
 
     /// The message's HTML laid out, and the width it was laid out for.
     page: Option<(u16, Vec<Vec<Run>>)>,
+
+    /// The images in that HTML.
+    pub pictures: Pictures,
 
     /// The message's raw source, once read.
     source: Option<String>,
@@ -94,6 +101,9 @@ pub struct ChipKeys {
 
     /// Shows the whole conversation.
     pub conversation: String,
+
+    /// Loads the images on the web.
+    pub images: String,
 }
 
 impl Default for ChipKeys {
@@ -102,6 +112,7 @@ impl Default for ChipKeys {
             suggested: ".".to_owned(),
             unsubscribe: "U".to_owned(),
             conversation: "E".to_owned(),
+            images: ",".to_owned(),
         }
     }
 }
@@ -140,6 +151,7 @@ impl Reader {
             dense: self.dense,
             widest: self.widest,
             keys: std::mem::take(&mut self.keys),
+            pictures: self.pictures.cleared(),
             ..Self::default()
         };
     }
@@ -156,8 +168,15 @@ impl Reader {
         self.suggestions = suggestions(&message);
         self.invitation = message.invitation();
         self.page = None;
+        self.pictures.start(message.images());
         self.message = Some(message);
         self.loading = false;
+    }
+
+    /// Takes in images of the message shown, making room for them.
+    pub fn show_pictures(&mut self, arrived: Vec<(usize, DynamicImage)>) {
+        self.pictures.arrive(arrived);
+        self.page = None;
     }
 
     /// Says how many messages the conversation has, and shows `turns` of it when given any.
@@ -252,34 +271,61 @@ impl Reader {
             below(area, height + 1).inner(Margin::new(3, 0)),
             self.widest.unwrap_or(u16::MAX),
         );
-        let (lines, start) = if self.turns.is_empty() {
-            (
-                own_lines(message, &self.links, &mut self.page, body.width),
-                0,
-            )
-        } else {
-            conversation::lines(&self.turns, body.width)
-        };
+        if self.turns.is_empty() {
+            let (lines, images) = self.own_lines(body.width);
+            self.render_body(lines, &images, body, buf);
+            return;
+        }
+        let (lines, start) = conversation::lines(&self.turns, body.width);
         if std::mem::take(&mut self.seek_selected) {
             self.scroll = find::rows_of(&lines[..start], body.width);
         }
-        self.render_body(lines, body, buf);
+        self.render_body(lines, &[], body, buf);
     }
 
-    /// `lines` scrolled, with what was found in them lit and counted below.
-    fn render_body(&mut self, mut lines: Vec<Line<'static>>, body: Rect, buf: &mut Buffer) {
-        let Some(find) = &mut self.find else {
-            render_scrolled(lines, &mut self.scroll, body, buf);
-            return;
-        };
-        let said = find.show(&mut lines, body.width, &mut self.scroll);
-        let parts = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]);
-        let [body, foot] = parts.areas(body);
+    /// `lines` scrolled, with what was found in them lit and counted below, and room left for
+    /// `images`, each with the line it starts on.
+    fn render_body(
+        &mut self,
+        mut lines: Vec<Line<'static>>,
+        images: &[(usize, Spot)],
+        mut body: Rect,
+        buf: &mut Buffer,
+    ) {
+        if let Some(find) = &mut self.find {
+            let said = find.show(&mut lines, body.width, &mut self.scroll);
+            let parts = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]);
+            let foot;
+            [body, foot] = parts.areas(body);
+            Line::styled(said, Style::new().fg(theme().accent)).render(foot, buf);
+        }
+        let row = |&(line, spot): &(usize, Spot)| (find::rows_of(&lines[..line], body.width), spot);
+        let images: Vec<(u16, Spot)> = images.iter().map(row).collect();
         render_scrolled(lines, &mut self.scroll, body, buf);
-        Line::styled(said, Style::new().fg(theme().accent)).render(foot, buf);
+        for (row, spot) in images {
+            let top = i32::from(row) - i32::from(self.scroll);
+            self.pictures.place(spot, top, body, buf);
+        }
     }
 
-    /// The header card, offering the conversation when there is one.
+    /// The message's body as lines, and its images with the lines they start on. It is read from
+    /// its HTML when it has no words in plain text, or when there are images to see.
+    fn own_lines(&mut self, width: u16) -> (Vec<Line<'static>>, Vec<(usize, Spot)>) {
+        let Some(message) = &self.message else {
+            return (Vec::new(), Vec::new());
+        };
+        let html = message.html.as_deref();
+        let illustrated = html.filter(|_| self.pictures.need_the_page());
+        let Some(html) = message.page().or(illustrated) else {
+            return (message_lines(message, &self.links, width), Vec::new());
+        };
+        self.page.take_if(|(before, _)| *before != width);
+        let lay_out = || html_lines(html, page::room(width), &self.pictures.showing());
+        let (_, page) = self.page.get_or_insert_with(|| (width, lay_out()));
+        page::lines(&self.pictures.arrange(page, width), &self.links)
+    }
+
+    /// The header card, offering the conversation when there is one, and the images on the web.
     fn message_card(&self, message: &Message) -> Card<'static> {
         let mut card = Card {
             dense: self.dense,
@@ -295,33 +341,16 @@ impl Reader {
             };
             card.actions.push((self.keys.conversation.clone(), label));
         }
+        let offered = self.pictures.offered();
+        if offered > 0 && self.turns.is_empty() {
+            let label = match offered {
+                1 => "Load 1 image".to_owned(),
+                count => format!("Load {count} images"),
+            };
+            card.actions.push((self.keys.images.clone(), label));
+        }
         card
     }
-}
-
-/// The message's body as lines, from its HTML when it has no words in plain text.
-fn own_lines(
-    message: &Message,
-    links: &[String],
-    laid_out: &mut Option<(u16, Vec<Vec<Run>>)>,
-    width: u16,
-) -> Vec<Line<'static>> {
-    match message.page() {
-        Some(html) => page_lines(laid_out, html, links, width),
-        None => message_lines(message, links, width),
-    }
-}
-
-/// An HTML body as lines, laid out again only when the width has changed since `laid_out`.
-fn page_lines(
-    laid_out: &mut Option<(u16, Vec<Vec<Run>>)>,
-    html: &str,
-    links: &[String],
-    width: u16,
-) -> Vec<Line<'static>> {
-    laid_out.take_if(|(before, _)| *before != width);
-    let (_, page) = laid_out.get_or_insert_with(|| (width, html_lines(html, page::room(width))));
-    page::lines(page, links)
 }
 
 /// The message's plain body as lines, its links numbered.

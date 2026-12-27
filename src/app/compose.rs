@@ -189,6 +189,7 @@ impl App {
         *tui = ratatui::init();
         terminal::listen(self.settings.mouse);
         tui.clear()?;
+        self.reader.pictures.send_again();
         if let Err(error) = edited {
             self.error(format!("{error:#}"));
         }

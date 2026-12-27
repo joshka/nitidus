@@ -53,6 +53,9 @@ nitidus demo             # a fake Maildir account, no login needed
   whole conversation with your replies from Sent (`E`) or beside the message (`ctrl-e`), find in a
   message (`ctrl-f`), attachments to open or save, a link picker, and the code or page a message is
   about on one key (`.`).
+- Images: those sent along with HTML mail are drawn in place in terminals that can (kitty, Ghostty,
+  iTerm2, WezTerm and others with sixel), and named elsewhere. Those on the web stay unloaded until
+  `,`, since loading them tells the sender you read the mail.
 - Invitations: when, where and who is hosting, in your own time zone; `.` then `y`, `m` or `n` tells
   the host whether you are coming.
 - Triage: read, flag, archive, delete (to the trash; asks first inside it), report spam or take the
@@ -108,6 +111,7 @@ nitidus demo             # a fake Maildir account, no login needed
 | `Y`, then `t` `s` `f` `l` `i`     | copy the text, subject, sender, a link or the message id                |
 | `o` `S`                           | open / save attachments                                                 |
 | `L` `1`–`9` `B` `H`               | links, open one by number, open HTML in a browser, message source       |
+| `,`                               | load this message's images from the web                                 |
 | `/`, `v`                          | search (`from:ada is:unread has:attachment date:2d`), keep it as a view |
 | `\`, or `in:all` in a search      | search every mailbox but spam and trash                                 |
 | `ctrl-r`, `T`, `C`, `b` `z`, `t`  | refresh, threads, compact, bundles, unfold one, tidy subjects           |
@@ -183,6 +187,7 @@ tidy-subjects = true
 seen-after = 1.0          # seconds shown before a message counts as read
 fetch-ahead = 2
 width = 84                # the most columns a message is wrapped to
+images = "auto"           # or blocks, for colored blocks where the terminal can't draw; or off
 
 [undo]
 seconds = 5

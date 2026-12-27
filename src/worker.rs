@@ -9,6 +9,7 @@
 
 mod lanes;
 mod leftovers;
+mod pictures;
 mod request;
 mod response;
 mod watch;
@@ -19,6 +20,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use self::lanes::{Answer, Lanes};
 pub use self::lanes::{Lane, Ticket};
 pub use self::leftovers::{Cleared, clear};
+pub use self::pictures::Arrived;
 pub use self::request::{
     AfterDownload, BringBack, Download, Listing, ListingPurpose, MailboxRename, Opening, Request,
 };

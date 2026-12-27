@@ -46,6 +46,9 @@ impl App {
                 self.open_mailbox();
             }
         }
+        if self.settings.read.images != old.read.images {
+            self.set_up_pictures();
+        }
         self.take_up_accounts();
         self.show_list();
         Ok(())

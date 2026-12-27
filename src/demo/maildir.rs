@@ -4,11 +4,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use jiff::civil::{Date, DateTime, Weekday};
 use jiff::{SignedDuration, ToSpan as _, ZonedDateTime};
 
-use super::ME;
 use super::messages::{Account, Event, FILLER_BODY, FILLER_COUNT, FILLER_SENDERS, Fake, MESSAGES};
+use super::{ME, art};
 
 /// The folders every account has; `""` is the inbox.
 const FOLDERS: [&str; 6] = ["", "Archive", "Drafts", "Sent", "Spam", "Trash"];
@@ -27,6 +29,12 @@ const DATE_FORMAT: &str = "%a, %-d %b %Y %H:%M:%S %z";
 
 /// A tiny PDF, base64, attached where a message names an attachment.
 const PDF: &str = "JVBERi0xLjQKJcOkw7zDtsOfCg==";
+
+/// Where a message says its images on the web are; the demo's own server is put in its place.
+const WEB: &str = "https://images.digest.test";
+
+/// How a message's HTML names the chart sent along with it.
+const CHART: &str = "cid:chart@digest.test";
 
 /// The Maildir roots of the demo's accounts.
 pub struct Accounts {
@@ -70,8 +78,9 @@ struct Letter<'a> {
     index: usize,
 }
 
-/// Writes every demo message into Maildir folders under `dir`, dated relative to `now`.
-pub fn write_accounts(dir: &Path, now: &ZonedDateTime) -> Result<Accounts> {
+/// Writes every demo message into Maildir folders under `dir`, dated relative to `now`. The images
+/// they point to are at the localhost port `web`.
+pub fn write_accounts(dir: &Path, now: &ZonedDateTime, web: u16) -> Result<Accounts> {
     let accounts = Accounts {
         personal: dir.join("mail"),
         work: dir.join("work"),
@@ -87,7 +96,7 @@ pub fn write_accounts(dir: &Path, now: &ZonedDateTime) -> Result<Accounts> {
             subject: subject(fake, index),
             index,
         };
-        write_letter(accounts.root(fake.account), &letter, now)?;
+        write_letter(accounts.root(fake.account), &letter, now, web)?;
     }
     Ok(accounts)
 }
@@ -131,7 +140,7 @@ fn subject(fake: &Fake, index: usize) -> String {
 }
 
 /// Writes one message into its folder's `cur`, named with its flags.
-fn write_letter(root: &Path, letter: &Letter<'_>, now: &ZonedDateTime) -> Result<()> {
+fn write_letter(root: &Path, letter: &Letter<'_>, now: &ZonedDateTime, web: u16) -> Result<()> {
     let name = format!(
         "{}.{}.nitidus:2,{}",
         1_700_000_000 + letter.index,
@@ -139,14 +148,36 @@ fn write_letter(root: &Path, letter: &Letter<'_>, now: &ZonedDateTime) -> Result
         letter.fake.flags
     );
     let path = root.join(letter.fake.folder).join("cur").join(name);
-    fs::write(&path, render(letter, now)).with_context(|| format!("write {}", path.display()))
+    let raw = render(letter, now)?.replace(WEB, &format!("http://127.0.0.1:{web}"));
+    fs::write(&path, raw).with_context(|| format!("write {}", path.display()))
 }
 
 /// The RFC 5322 source of a letter.
-fn render(letter: &Letter<'_>, now: &ZonedDateTime) -> String {
+fn render(letter: &Letter<'_>, now: &ZonedDateTime) -> Result<String> {
     let mut raw = headers(letter, now);
-    raw.push_str(&body(letter.fake, now));
-    raw
+    if letter.fake.body.contains(CHART) {
+        raw.push_str(&with_chart(&body(letter.fake, now))?);
+    } else {
+        raw.push_str(&body(letter.fake, now));
+    }
+    Ok(raw)
+}
+
+/// `body` and the chart its HTML shows, sent along with it.
+fn with_chart(body: &str) -> Result<String> {
+    let chart = STANDARD.encode(art::chart()?);
+    let lines: Vec<&str> = chart
+        .as_bytes()
+        .chunks(76)
+        .filter_map(|line| std::str::from_utf8(line).ok())
+        .collect();
+    let chart = lines.join("\r\n");
+    Ok(format!(
+        "Content-Type: multipart/related; boundary=\"r\"\r\n\r\n--r\r\n{body}--r\r\n\
+         Content-Type: image/png\r\nContent-ID: <chart@digest.test>\r\n\
+         Content-Disposition: inline; filename=\"readers.png\"\r\n\
+         Content-Transfer-Encoding: base64\r\n\r\n{chart}\r\n--r--\r\n"
+    ))
 }
 
 /// The header block, without the content headers.

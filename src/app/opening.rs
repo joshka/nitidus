@@ -23,6 +23,9 @@ pub struct Opening {
     /// When the message was shown, until it counts as read.
     shown_at: Option<Instant>,
 
+    /// When the message was shown, until the images it carries are asked for.
+    pub(super) unpictured_since: Option<Instant>,
+
     /// Whether whole conversations are shown.
     whole: bool,
 
@@ -34,6 +37,11 @@ pub struct Opening {
 }
 
 impl Opening {
+    /// Whether `message` is the one the reader shows or waits for.
+    pub(super) fn is_open(&self, message: &MessageRef) -> bool {
+        self.target.as_ref() == Some(message)
+    }
+
     /// The conversation of the message shown, each message with its mailbox.
     pub(super) fn conversation(&self) -> &[(String, Envelope)] {
         &self.conversation
@@ -109,6 +117,7 @@ impl App {
         self.opening.conversation.clear();
         self.gather_conversation();
         self.opening.shown_at = Some(Instant::now());
+        self.opening.unpictured_since = self.opening.shown_at;
         self.mark_seen_when_due();
     }
 

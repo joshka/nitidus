@@ -29,6 +29,7 @@ mod opening;
 mod outbox;
 mod overlay;
 mod perform;
+mod pictures;
 mod quick_reply;
 mod reading;
 mod recipients;
@@ -51,6 +52,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui_image::picker::Picker;
 
 use self::arrivals::Attention;
 use self::compose::Drafting;
@@ -133,6 +135,9 @@ pub struct App {
 
     /// The message reader.
     reader: Reader,
+
+    /// How the terminal draws images, once it was asked.
+    graphics: Option<Picker>,
 
     /// The draft being written, if any, which takes over the main area.
     drafting: Drafting,
@@ -296,6 +301,7 @@ impl App {
             ),
             list: EnvelopeList::loading("Inbox".into()),
             reader: Reader::default(),
+            graphics: None,
             drafting: Drafting::default(),
             stacked: settings.list.reader == ReaderPlace::Below,
             measure: Measure::default(),
@@ -347,6 +353,8 @@ impl App {
     /// Runs until the user quits: draw, take worker answers, take a key, then housekeeping. Answers
     /// what to say of changes that couldn't go out.
     pub fn run(mut self, terminal: &mut DefaultTerminal) -> Result<Option<String>> {
+        self.graphics = terminal::graphics();
+        self.set_up_pictures();
         terminal::listen(self.settings.mouse);
         while !self.quit {
             terminal.draw(|frame| self.render(frame))?;
@@ -460,6 +468,7 @@ impl App {
         self.send_due();
         self.clear_others_when_due();
         self.mark_seen_when_due();
+        self.fetch_pictures_when_due();
         self.check_when_due();
         self.stock_when_idle();
         self.reload_when_changed();

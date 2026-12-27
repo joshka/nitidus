@@ -214,6 +214,7 @@ const MESSAGE: &[Binding] = &[
     bind(&[ch('8')], Action::Read(ReadAction::Link(8))),
     bind(&[ch('9')], Action::Read(ReadAction::Link(9))),
     bind(&[ch('B')], Action::Read(ReadAction::Browser)),
+    bind(&[ch(',')], Action::Read(ReadAction::Images)),
     bind(&[ch('H')], Action::Read(ReadAction::Source)),
     bind(&[ctrl('f')], Action::Read(ReadAction::Find)),
     bind(&[ch('E')], Action::Read(ReadAction::Conversation)),
@@ -605,6 +606,11 @@ const HELP: &[(&str, &[HelpLine])] = &[
             ),
             (
                 Context::List,
+                &[Action::Read(ReadAction::Images)],
+                "load images from the web",
+            ),
+            (
+                Context::List,
                 &[
                     Action::Read(ReadAction::Link(1)),
                     Action::Read(ReadAction::Link(9)),
@@ -714,6 +720,7 @@ const COMMANDS: &[(Action, &str)] = &[
         "Save attachments",
     ),
     (Action::Read(ReadAction::Browser), "Open in the browser"),
+    (Action::Read(ReadAction::Images), "Load images from the web"),
     (Action::Read(ReadAction::Source), "Show the message source"),
     (Action::Read(ReadAction::Copy), "Copy part of this message"),
     (Action::Read(ReadAction::Find), "Find in this message"),

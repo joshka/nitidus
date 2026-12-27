@@ -11,10 +11,12 @@ mod contact;
 mod draft;
 mod envelope;
 mod html;
+mod image;
 mod invitation;
 mod mailbox;
 mod message;
 mod outage;
+mod percent;
 mod receipt;
 mod selection;
 mod suggestion;
@@ -37,11 +39,13 @@ pub use draft::{ComposeKind, Draft, ReplyScope, Submit, Template, split_addresse
 pub use envelope::{
     Address, Envelope, EnvelopePage, FlagChange, HIDDEN, Keyword, PageQuery, RETURNED, email_of,
 };
-pub use html::{Look, Run, lines as html_lines};
+pub use html::{Look, Run, Showing, lines as html_lines};
+pub use image::{Image, Source};
 pub use invitation::{Answer, Invitation, Purpose, Rsvp, When};
 pub use mailbox::{Mailbox, Role};
 pub use message::{Headers, Message};
 pub use outage::Reach;
+pub use percent::decoded as percent_decoded;
 pub use receipt::{DeleteAction, Receipt};
 pub use selection::{FlagUpdate, Labeling, Mark, MessageRef, Placed, Selection, Transfer};
 pub use suggestion::{Suggestion, suggestions};

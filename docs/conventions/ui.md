@@ -9,6 +9,8 @@
   the panel. The quick reply and the conversation drawer don't dim, since the message beside them is
   being read, and nor do the theme picker, whose choice is tried on the screen, and the hints for a
   second key, which would make the screen flash on every `gg`.
+- Give every panel a background of its own, not the reader's. An image in the reader gives way where
+  the background is no longer the reader's, or the terminal would draw it over the panel.
 - Show selection, marks, and focus with a filled background and a one-cell accent edge, never by
   reversing colors or adding brackets.
 - Name colors by role in `src/ui/theme.rs` (`dim`, `faint`, `accent`, `selected`). Components never

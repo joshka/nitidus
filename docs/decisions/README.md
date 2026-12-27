@@ -15,3 +15,5 @@ mail, how it is checked, or how it builds. Add one when a choice would surprise 
    writes, so the screen never waits and a crash loses nothing.
 1. [A settings file of its own](0006-settings-file.md): accounts and settings together, not a table
    in Himalaya's config, which refuses keys it doesn't know.
+1. [Images in mail](0007-images-in-mail.md): those sent along are drawn, those on the web only on a
+   key, as fetching them tells the sender.

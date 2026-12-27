@@ -235,6 +235,9 @@ pub enum ReadAction {
     /// Open the HTML part in a browser.
     Browser,
 
+    /// Ask the web for the images the message points to.
+    Images,
+
     /// Show or hide the raw source.
     Source,
 

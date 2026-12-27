@@ -23,6 +23,8 @@
 - A backend may queue writes for a sync engine (pimdir). Show the change at once and say it is
   queued; never claim a queued send was sent.
 - Treat message content as untrusted. Render it as text, never interpret terminal escapes from it,
-  and open links or attachments only on an explicit key.
+  and open links or attachments only on an explicit key. The same goes for anything that asks a
+  server the message names, such as its images on the web
+  ([decision 7](../decisions/0007-images-in-mail.md)).
 - Keep the demo honest: `nitidus demo` uses the same code paths as a real account, with fake Maildir
   (or pimdir) data and a local SMTP sink, so recordings and tests show real behavior.

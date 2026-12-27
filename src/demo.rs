@@ -2,14 +2,17 @@
 //!
 //! Two Maildir accounts (or one pimdir store) filled from [`messages`], and an SMTP server on
 //! localhost that accepts everything ([`smtp`]); mail to the demo address comes back to its inbox.
+//! Images that mail points to come from a web server on localhost too ([`web`]).
 //! The demo runs the same code paths as a real account.
 
+mod art;
 mod config;
 mod contacts;
 mod maildir;
 mod messages;
 mod pimdir;
 mod smtp;
+pub mod web;
 
 use std::path::{Path, PathBuf};
 
@@ -83,7 +86,7 @@ pub fn create(dir: &Path, store: Store) -> Result<PathBuf> {
 /// As [`create`], with the mail dated relative to `now` rather than the clock, so what a test
 /// renders doesn't change with the time of day.
 pub fn create_at(dir: &Path, store: Store, now: &ZonedDateTime) -> Result<PathBuf> {
-    let accounts = maildir::write_accounts(dir, now)?;
+    let accounts = maildir::write_accounts(dir, now, web::start()?)?;
     match store {
         Store::Maildir => {
             let port = smtp::start(accounts.personal().join("new"))?;

@@ -1,6 +1,7 @@
 //! What the worker answers.
 
 use super::leftovers::Cleared;
+use super::pictures::Arrived;
 use super::request::{AfterDownload, BringBack};
 use crate::mail::{
     Contact, Draft, EnvelopePage, HeldMail, Hold, Mailbox, MaskedAddress, MaskedState, Message,
@@ -29,6 +30,12 @@ pub enum Response {
 
     /// A message's raw source.
     Source(MessageRef, String),
+
+    /// Images that came with a message, those that could be read.
+    Pictures(MessageRef, Vec<Arrived>),
+
+    /// Images a message points to, those that could be fetched.
+    RemotePictures(MessageRef, Vec<Arrived>),
 
     /// Which mailboxes some messages are in.
     Labels(Vec<Placed>),

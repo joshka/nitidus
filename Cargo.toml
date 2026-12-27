@@ -11,10 +11,12 @@ rust-version = "1.100"
 
 [dependencies]
 anyhow = "1"
+base64 = "0.23"
 clap = { version = "4.5", features = ["derive"] }
 himalaya = "3.0.0"
 html2text = { version = "0.17", features = ["css"] }
 ical = { package = "ical-rs", version = "0.7.3", default-features = false, features = ["parser", "tzdb"] }
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 io-jmap = { version = "0.11", default-features = false, features = ["client"] }
 io-pimdir = { version = "1.0.0", default-features = false, features = ["client", "mail"] }
 itertools = "0.16"
@@ -22,12 +24,14 @@ jiff = { version = "1", default-features = false, features = ["serde", "std", "t
 pimalaya-cli = { version = "0.8.1", default-features = false }
 pimalaya-config = { version = "0.6.0", default-features = false, features = ["toml"] }
 ratatui = "0.30"
+ratatui-image = { version = "12", default-features = false, features = ["crossterm"] }
 ratatui-textarea = "0.9"
 rusqlite = { version = "0.43", default-features = false, features = ["bundled", "cache"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 toml = { version = "1", default-features = false, features = ["parse", "display", "serde", "std"] }
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 
 [lints.rust]
 missing_docs = "warn"
