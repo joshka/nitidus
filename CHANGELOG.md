@@ -6,6 +6,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2](https://github.com/joshka/nitidus/compare/v0.2.1...v0.2.2) - 2026-12-27
+
+### Other
+
+- Use the shared schedule for Actions updates ([#135](https://github.com/joshka/nitidus/pull/135))
+- Hold rusqlite at 0.43 until io-pimdir moves ([#134](https://github.com/joshka/nitidus/pull/134))
+- Update dependency aqua:casey/just to v1.60.0 ([#133](https://github.com/joshka/nitidus/pull/133))
+- *(deps)* update dependency github:jdx/arbitre to v3.1.0 ([#121](https://github.com/joshka/nitidus/pull/121))
+- Show 0.3.0 on the site in six recordings ([#131](https://github.com/joshka/nitidus/pull/131))
+- Use what JMAP servers offer, and mute threads ([#130](https://github.com/joshka/nitidus/pull/130))
+- Add labels, invitations, themes and a finder ([#129](https://github.com/joshka/nitidus/pull/129))
+- Read accounts from nitidus's own settings ([#128](https://github.com/joshka/nitidus/pull/128))
+- Search every mailbox and reply in place ([#127](https://github.com/joshka/nitidus/pull/127))
+- Lay out HTML mail and report spam ([#126](https://github.com/joshka/nitidus/pull/126))
+- Keep working without a connection ([#125](https://github.com/joshka/nitidus/pull/125))
+- Snooze mail, file it by rules, read conversations ([#124](https://github.com/joshka/nitidus/pull/124))
+- Clear the inbox faster from a local copy ([#123](https://github.com/joshka/nitidus/pull/123))
+- Publish three demo recordings on a Pages site ([#122](https://github.com/joshka/nitidus/pull/122))
+- *(deps)* update rust crate jiff to v1.1.1 ([#120](https://github.com/joshka/nitidus/pull/120))
+- Lint workflows with arbitre ([#117](https://github.com/joshka/nitidus/pull/117))
+- *(deps)* update mise non-major ([#118](https://github.com/joshka/nitidus/pull/118))
+- replace Dependabot with Renovate ([#116](https://github.com/joshka/nitidus/pull/116))
+- Replace chrono with jiff ([#115](https://github.com/joshka/nitidus/pull/115))
+- *(deps)* bump release-plz/action from 0.5.148 to 0.5.149 ([#105](https://github.com/joshka/nitidus/pull/105))
+- *(deps)* bump actions/checkout from 6.1.0 to 7.0.1 ([#102](https://github.com/joshka/nitidus/pull/102))
+- *(deps)* bump the cargo-dependencies group across 1 directory with 4 updates ([#113](https://github.com/joshka/nitidus/pull/113))
+- *(deps)* bump jdx/mise-action from 5.2.9 to 5.6.2 ([#112](https://github.com/joshka/nitidus/pull/112))
+- Make Cargo wait a week before using new releases ([#108](https://github.com/joshka/nitidus/pull/108))
+- *(deps)* update serde_json and replace yanked crates ([#109](https://github.com/joshka/nitidus/pull/109))
+
 ## [0.2.1](https://github.com/joshka/nitidus/compare/v0.2.0...v0.2.1) - 2026-11-27
 
 ### Other
