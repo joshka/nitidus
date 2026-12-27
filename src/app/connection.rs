@@ -38,6 +38,7 @@ impl App {
             }
             Response::Failed(failure) => self.hear_failure(failure),
             Response::Accounts(_)
+            | Response::Contacts(_)
             | Response::Masks(_)
             | Response::MaskedAddresses(_)
             | Response::MaskedMade(_)

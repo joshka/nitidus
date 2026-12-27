@@ -55,13 +55,21 @@ impl Store {
         write.commit().context("remember people")
     }
 
-    /// People whose name or address has a word starting with `typed`, those written to most first.
+    /// People whose name or address has a word starting with `typed`: those written to most, then
+    /// the rest of the address book, then those only heard from. The address book also finds them
+    /// by nickname and organization, and its name for them is the one used.
     pub fn people(&self, typed: &str) -> Result<Vec<Address>> {
         let typed = typed.replace(['%', '_', '\\'], "");
-        let select = "SELECT name, email FROM person
-            WHERE account = ?1
-              AND (email LIKE ?2 || '%' OR name LIKE ?2 || '%' OR name LIKE '% ' || ?2 || '%')
-            ORDER BY written DESC, seen DESC, email LIMIT ?3";
+        let select = "WITH met AS (SELECT * FROM person WHERE account = ?1),
+                book AS (SELECT * FROM contact_address WHERE account = ?1)
+            SELECT coalesce(nullif(book.name, ''), met.name, ''),
+                coalesce(book.email, met.email) AS address
+            FROM met FULL JOIN book ON book.email = met.email
+            WHERE address LIKE ?2 || '%'
+              OR concat_ws(' ', '', book.name, book.also, met.name) LIKE '% ' || ?2 || '%'
+            ORDER BY coalesce(met.written, 0) DESC, book.email IS NULL,
+                coalesce(met.seen, 0) DESC, address
+            LIMIT ?3";
         let mut statement = self.db.prepare_cached(select).context("find people")?;
         let rows = statement
             .query_map(params![self.account, typed, OFFERED], |row| {

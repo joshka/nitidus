@@ -1,6 +1,8 @@
 //! The session every command of the run goes through, and how a command's output is captured.
 
+mod contacts;
 mod holding;
+mod jmap;
 mod keywords;
 mod masked;
 mod push;

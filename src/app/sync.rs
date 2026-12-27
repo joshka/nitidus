@@ -384,6 +384,7 @@ impl App {
         self.show_mailboxes(mailboxes);
         self.count_mailboxes();
         self.request("Loading mailboxes", Request::Masks);
+        self.request("Reading contacts", Request::Contacts);
         self.gather_answers();
         self.restock();
         self.take_on_left_over();

@@ -7,6 +7,7 @@
 
 mod accounts;
 mod client;
+mod contact;
 mod draft;
 mod envelope;
 mod html;
@@ -31,6 +32,7 @@ mod tests;
 
 pub use accounts::{Accounts, OwnAccounts};
 pub use client::{Change, HeldMail, Hold, MailClient, MaskedAddress, MaskedState};
+pub use contact::Contact;
 pub use draft::{ComposeKind, Draft, ReplyScope, Submit, Template, split_addresses};
 pub use envelope::{
     Address, Envelope, EnvelopePage, FlagChange, HIDDEN, Keyword, PageQuery, RETURNED, email_of,

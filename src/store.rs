@@ -1,10 +1,12 @@
 //! What nitidus keeps between runs, in one `SQLite` file: mailbox listings and messages read, so
 //! opening is instant and works offline; writes not yet confirmed and the draft being written, so
-//! a crash loses none; which messages are hidden until later; and who the account knows.
+//! a crash loses none; which messages are hidden until later; and who the account knows, from
+//! its mail and its address book.
 //!
 //! Everything about mail here is a copy except the [`journal`], the draft and the snoozes. The file
 //! holds mail, so only its owner can read it.
 
+mod contacts;
 mod drafts;
 mod journal;
 mod listings;
@@ -31,7 +33,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 /// What each version of the file added to the one before; the last is what this build reads and
 /// writes. Rows belong to one account each. Journal numbers are never used again (`AUTOINCREMENT`):
 /// a run knows its errands by them long after they are crossed out.
-const VERSIONS: [&str; 3] = [
+const VERSIONS: [&str; 4] = [
     "
     CREATE TABLE mailboxes (
         account TEXT PRIMARY KEY,
@@ -113,6 +115,19 @@ const VERSIONS: [&str; 3] = [
     );
     INSERT INTO words (rowid, body)
         SELECT number, coalesce(json_extract(json, '$.text'), '') FROM message;
+",
+    "
+    CREATE TABLE contacts (
+        account TEXT PRIMARY KEY,
+        json TEXT NOT NULL
+    ) WITHOUT ROWID;
+    CREATE TABLE contact_address (
+        account TEXT NOT NULL,
+        email TEXT NOT NULL,
+        name TEXT NOT NULL,
+        also TEXT NOT NULL,
+        PRIMARY KEY (account, email)
+    ) WITHOUT ROWID;
 ",
 ];
 

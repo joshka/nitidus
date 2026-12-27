@@ -3,8 +3,8 @@
 use super::leftovers::Cleared;
 use super::request::{AfterDownload, BringBack};
 use crate::mail::{
-    Draft, EnvelopePage, HeldMail, Hold, Mailbox, MaskedAddress, MaskedState, Message, MessageRef,
-    Placed, Reach, Receipt, Submit,
+    Contact, Draft, EnvelopePage, HeldMail, Hold, Mailbox, MaskedAddress, MaskedState, Message,
+    MessageRef, Placed, Reach, Receipt, Submit,
 };
 
 /// An answer to one request.
@@ -50,6 +50,9 @@ pub enum Response {
 
     /// A draft was sent or saved.
     Submitted(Submit, Receipt),
+
+    /// The account's address book, `None` when it has none.
+    Contacts(Option<Vec<Contact>>),
 
     /// Whether the account has masked addresses.
     Masks(bool),

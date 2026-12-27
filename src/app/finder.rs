@@ -8,7 +8,7 @@ use super::go::Target;
 use super::masked::MaskedCommand;
 use super::overlay::Overlay;
 use super::{App, Awaiting, keymap};
-use crate::mail::{Address, ComposeKind, Draft};
+use crate::mail::{Address, ComposeKind, Contact, Draft};
 use crate::model::EVERYWHERE;
 use crate::ui::overlay::{Outcome, Picker};
 
@@ -30,6 +30,15 @@ pub enum Found {
     /// A search to make.
     Search(String),
 
+    /// The address book.
+    Contacts,
+
+    /// Someone in it, to see how to reach them.
+    Contact(Contact),
+
+    /// Text to copy, and what it is called.
+    Copy(&'static str, String),
+
     /// Something to do with masked addresses.
     Masked(MaskedCommand),
 }
@@ -42,6 +51,7 @@ impl App {
         let picker = Picker::new(
             "Find a command, mailbox, person or message",
             commands
+                .chain(self.contacts_command())
                 .chain(self.masked_commands())
                 .chain(self.places())
                 .collect(),
@@ -89,11 +99,16 @@ impl App {
         people.truncate(PEOPLE);
         let write = people.iter().map(write_to);
         let hear = people.iter().map(mail_from);
-        write.chain(hear).chain(searches(typed)).collect()
+        let look_up = self.contacts_meant(typed);
+        write
+            .chain(hear)
+            .chain(look_up)
+            .chain(searches(typed))
+            .collect()
     }
 
     /// Does what was found.
-    fn act_on(&mut self, found: Found) {
+    pub(super) fn act_on(&mut self, found: Found) {
         match found {
             Found::Command(action) => self.perform(action),
             Found::Place(target) => self.go_to(target),
@@ -102,6 +117,9 @@ impl App {
                 self.awaiting.insert(ticket, Awaiting::LetterTo(address));
             }
             Found::Search(search) => self.search_for(search),
+            Found::Contacts => self.open_contacts(),
+            Found::Contact(contact) => self.show_contact(&contact),
+            Found::Copy(name, text) => self.copy(name, &text),
             Found::Masked(command) => self.masked_command(command),
         }
     }
@@ -114,13 +132,13 @@ impl App {
 }
 
 /// Writing to `person`.
-fn write_to(person: &Address) -> (String, Found) {
+pub(super) fn write_to(person: &Address) -> (String, Found) {
     let label = format!("Write to {}", named(person));
     (label, Found::Person(person.written()))
 }
 
 /// Finding what `person` sent.
-fn mail_from(person: &Address) -> (String, Found) {
+pub(super) fn mail_from(person: &Address) -> (String, Found) {
     let label = format!("Mail from {}", named(person));
     let address = person.email.replace('"', "");
     let search = format!("{EVERYWHERE} from:\"{address}\"");

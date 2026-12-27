@@ -6,7 +6,7 @@
   command prints, `src/mail/accounts.rs`, which opens accounts written in nitidus's settings
   ([decision 6](../decisions/0006-settings-file.md)), and `src/mail/client/push.rs`, which listens
   for changes, as no command goes on answering. What no command does but the server can goes through
-  `jmap request`, as holding mail and masked addresses do.
+  `jmap request`, as holding mail, masked addresses and contacts do (`src/mail/client/jmap.rs`).
 - Don't take a server's word that it can hold mail. Read back when it will send each message, since
   one that ignores the delay sends it at once.
 - Build an argv one value per element and put `--` before ids and paths, so no value is read as a

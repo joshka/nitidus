@@ -8,6 +8,9 @@ use super::{App, Awaiting};
 use crate::mail::{DeleteAction, Draft, Message, MessageRef, Receipt};
 use crate::worker::{BringBack, Failure, ListingPurpose, Reach, Response, Ticket, Write};
 
+/// What is asked for without the user wanting it just then, so a failure needs no mention.
+const UNASKED: [&str; 3] = ["count", "ask for masked addresses", "read contacts"];
+
 impl Awaiting {
     /// Whether nobody is waiting to see it, so a failure needs no mention.
     fn is_quiet(&self) -> bool {
@@ -58,6 +61,7 @@ impl App {
             Response::Submitted(submit, receipt) => {
                 self.submitted(settles.as_ref(), submit, &receipt);
             }
+            Response::Contacts(contacts) => self.contacts_read(contacts),
             Response::Masks(true) => self.masks = Masks::Offered,
             Response::Masks(false) => self.masks = Masks::Missing,
             Response::MaskedAddresses(addresses) => self.pick_masked(addresses),
@@ -194,7 +198,7 @@ impl App {
         let quiet = match &settles {
             _ if explained => true,
             Some(settles) => settles.is_quiet(),
-            None => matches!(failure.action, "count" | "ask for masked addresses"),
+            None => UNASKED.contains(&failure.action),
         };
         if self.will_try_again(settles.as_ref(), failure.reach) {
             self.info(match failure.action {

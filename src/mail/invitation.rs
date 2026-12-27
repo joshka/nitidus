@@ -143,7 +143,7 @@ fn words(value: &IcalValue<'_>) -> Option<String> {
 }
 
 /// `text` on one line without control characters, `None` when blank.
-fn one_line(text: &str) -> Option<String> {
+pub(super) fn one_line(text: &str) -> Option<String> {
     let words = text.split(|c: char| c.is_whitespace() || c.is_control());
     let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
     (!words.is_empty()).then(|| words.join(" "))
