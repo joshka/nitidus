@@ -9,7 +9,7 @@ A terminal mail client written in Rust, on [Himalaya] and [Ratatui].
 ![nitidus showing the demo inbox: mailboxes on the left, messages grouped by date, and the open message on the right](https://github.com/joshka/nitidus/releases/download/readme-assets/nitidus.png)
 
 [The nitidus site](https://www.joshka.net/nitidus/) shows reading, finding, searching, replying,
-undo and themes in six short Betamax recordings.
+undo, themes, the calendar, tasks, contacts and images in ten short Betamax recordings.
 
 A captioned tour of each feature on the demo account (95 seconds):
 
