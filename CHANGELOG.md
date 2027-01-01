@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2](https://github.com/joshka/nitidus/compare/v0.4.1...v0.4.2) - 2027-01-01
+
+### Other
+
+- Update dependency aqua:rvben/rumdl to v0.4.4 ([#147](https://github.com/joshka/nitidus/pull/147))
+- Update github-actions non-major ([#148](https://github.com/joshka/nitidus/pull/148))
+- Update html2text to fix an advisory ([#149](https://github.com/joshka/nitidus/pull/149))
+- Update dependency aqua:rvben/rumdl to v0.4.3 ([#145](https://github.com/joshka/nitidus/pull/145))
+
 ## [0.4.1](https://github.com/joshka/nitidus/compare/v0.4.0...v0.4.1) - 2026-12-27
 
 ### Other
