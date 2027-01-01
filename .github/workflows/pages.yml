@@ -33,7 +33,7 @@ jobs:
             test "$(file -b --mime-type "site/$story.mp4")" = video/mp4
             test "$(file -b --mime-type "site/$story.png")" = image/png
           done
-      - uses: actions/upload-pages-artifact@v5.0.0
+      - uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: site
 
